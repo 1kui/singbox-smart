@@ -55,7 +55,9 @@
       udp: true,
       block_quic: true,
       exclude_uids: [],
-      exclude_ips: []        // 额外直连的 IP/CIDR（如代理服务器自身）
+      exclude_ips: [],       // 额外直连的 IP/CIDR（如代理服务器自身）
+      force_proxy: [],       // 强制走代理：域名 / IP / CIDR（每行一个）
+      force_direct: []       // 强制直连：域名 / IP / CIDR（每行一个）
     }
   };
 
@@ -82,6 +84,8 @@
     n.node.alter_id = parseInt(n.node.alter_id, 10) || 0;
     if (!Array.isArray(n.routing.exclude_uids)) n.routing.exclude_uids = [];
     if (!Array.isArray(n.routing.exclude_ips)) n.routing.exclude_ips = [];
+    if (!Array.isArray(n.routing.force_proxy)) n.routing.force_proxy = [];
+    if (!Array.isArray(n.routing.force_direct)) n.routing.force_direct = [];
     return n;
   }
 
@@ -106,6 +110,21 @@
     var u = { type: "udp", tag: tag, server: v || "223.5.5.5" };
     if (detour && detour !== "direct") u.detour = detour;
     return u;
+  }
+
+  /* ---------- 手动名单 → 路由规则条目 ----------
+   * 支持：域名（含后缀匹配）/ IPv4 / CIDR。用来纠正自动分流的偏差。 */
+  function manualRules(list, outbound) {
+    var out = [], doms = [], ips = [];
+    (list || []).forEach(function (raw) {
+      var v = String(raw || "").trim();
+      if (!v || v.charAt(0) === "#") return;
+      if (/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(v) || v.indexOf(":") >= 0) ips.push(v);
+      else doms.push(v.replace(/^\*\./, ""));
+    });
+    if (doms.length) out.push({ domain_suffix: doms, outbound: outbound });
+    if (ips.length) out.push({ ip_cidr: ips, outbound: outbound });
+    return out;
   }
 
   /* ---------- 出站 ---------- */
@@ -226,6 +245,9 @@
     }
     rules.push({ clash_mode: "Direct", outbound: "direct" });
     rules.push({ clash_mode: "GlobalProxy", outbound: "proxy" });
+    // 手动名单优先于自动分流
+    manualRules(rt.force_direct, "direct").forEach(function (r) { rules.push(r); });
+    manualRules(rt.force_proxy, "proxy").forEach(function (r) { rules.push(r); });
     rules.push({ rule_set: ["geosite-cn"], outbound: "direct" });
     rules.push({ rule_set: ["geoip-cn"], outbound: "direct" });
     if (!rt.ipv6) rules.push({ ip_version: 6, outbound: "block" });

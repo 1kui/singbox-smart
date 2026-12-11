@@ -158,6 +158,8 @@
     $("dns-cn").value = S.routing.dns_cn;
     $("ipv6").checked = !!S.routing.ipv6;
     if ($("block-quic")) $("block-quic").checked = S.routing.block_quic !== false;
+    if ($("force-proxy")) $("force-proxy").value = (S.routing.force_proxy || []).join("\n");
+    if ($("force-direct")) $("force-direct").value = (S.routing.force_direct || []).join("\n");
     renderNodeFields();
   }
 
@@ -194,6 +196,8 @@
     S.routing.ipv6 = $("ipv6").checked;
     S.routing.block_quic = $("block-quic") ? $("block-quic").checked : true;
     S.routing.udp = true;   // UDP 一律走代理（界面不再提供关闭项，关掉会让 QUIC/DNS 半残）
+    S.routing.force_proxy = toList($("force-proxy"));
+    S.routing.force_direct = toList($("force-direct"));
     S.routing.udp = $("udp").checked;
   }
 
@@ -207,6 +211,11 @@
       });
       if (rec === "tproxy" || rec === "tun") S.engine.resolved = rec;
     });
+  }
+
+  function toList(el) {
+    if (!el) return [];
+    return String(el.value || "").split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
   }
 
   function apply(restart) {

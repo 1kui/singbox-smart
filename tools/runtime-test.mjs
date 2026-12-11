@@ -31,6 +31,7 @@ cases.push(["域名型 DoH", { node: NODES.ss, routing: { dns_remote: "https://d
 cases.push(["排除 UID", { node: NODES.ss, routing: { exclude_uids: [10123, 10145] } }]);
 cases.push(["全局代理", { node: NODES.ss, routing: { mode: "global" } }]);
 cases.push(["全局直连", { node: NODES.ss, routing: { mode: "direct" } }]);
+cases.push(["手动名单 force_proxy/force_direct", { node: NODES.ss, routing: { force_proxy: ["google.com", "*.youtube.com", "1.1.1.1"], force_direct: ["example.cn", "223.5.5.5/32", "10.0.0.0/8"] } }]);
 
 function runOnce(name, idx) {
   const cfg = G.buildConfig(G.normalize(cases[idx][1]));

@@ -114,6 +114,11 @@
       <div class="hint">阻断后网页/视频自动回落 TCP，弱网下更稳；个别纯 QUIC 应用（部分游戏语音）会受影响。</div>
       <div class="btns"><button id="btn-save-route" class="primary">保存并重启</button></div>
       <div id="route-hint" class="hint"></div>
+      <div class="label" style="margin-top:14px">强制走代理（每行一个：域名 / IP / CIDR）</div>
+      <textarea id="force-proxy" rows="3" placeholder="google.com&#10;*.youtube.com&#10;1.1.1.1"></textarea>
+      <div class="label" style="margin-top:10px">强制直连（同上）</div>
+      <textarea id="force-direct" rows="3" placeholder="example.cn&#10;223.5.5.5/32"></textarea>
+      <div class="hint">自动分流判错时用：国内 IP 却要代理、或海外域名却要直连的，写在这里优先于规则库。</div>
       <details>
         <summary>规则库</summary>
         <div class="hint" id="rules-info">-</div>
