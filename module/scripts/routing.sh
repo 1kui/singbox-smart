@@ -16,6 +16,8 @@ CH_PRE=SBX_PRE       # mangle PREROUTING：TPROXY
 CH_OUT=SBX_OUT       # mangle OUTPUT：打标
 CH_Q=SBX_QUIC        # filter OUTPUT：禁 QUIC
 MARK=0x1000000/0x1000000   # 必须带掩码：只置第 24 位，不抹掉 netd 打的低 16 位网络 ID
+FMARK=0x2000000/0x2000000  # 第 25 位 = “这个包属于强制走代理的 App”
+FULLMARK=0x3000000/0x3000000
 TABLE=10001
 PREF=15900
 
@@ -23,11 +25,18 @@ PRIVATE_NETS="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.
 
 # ---------- settings ----------
 sget() { jget "$SETTINGS" "$1" 2>/dev/null; }
-list_uids() {
-  sed -n 's/.*"exclude_uids"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' "$SETTINGS" 2>/dev/null \
-    | tr -d ' \t\r\n' | tr ',' ' '
+# 从 settings.json 里读一个 UID 数组。注意 WebUI 写的 JSON 是多行格式
+# （每个元素一行），所以先把换行压平再匹配。
+list_uids_key() {
+  [ -f "$SETTINGS" ] || return 0
+  tr -d '\r\n' < "$SETTINGS" \
+    | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p" \
+    | head -1 | tr -cd '0-9,' | tr ',' ' '
 }
+list_uids()     { list_uids_key app_direct; }
+list_uids_proxy() { list_uids_key app_proxy; }
 tproxy_port() { _p=$(sget tproxy_port); [ -n "$_p" ] && echo "$_p" || echo 17890; }
+force_port()  { _p=$(sget force_port);  [ -n "$_p" ] && echo "$_p" || echo 17995; }
 
 has_tproxy() {
   "$IPT" -t mangle -N __sbprobe 2>/dev/null
@@ -93,7 +102,8 @@ iprule_down() {
 # ---------- iptables ----------
 fw_up() {
   _tp=$1
-  _uids=$(list_uids)
+  _uids=$(list_uids)              # 强制直连 App
+  _uids_p=$(list_uids_proxy)      # 强制走代理 App
 
   # PREROUTING 链
   _unjump "-t mangle" PREROUTING $CH_PRE
@@ -101,6 +111,10 @@ fw_up() {
   "$IPT" -t mangle -N $CH_PRE || return 1
   "$IPT" -t mangle -A $CH_PRE -m conntrack --ctdir REPLY -j ACCEPT
   for n in $PRIVATE_NETS; do "$IPT" -t mangle -A $CH_PRE -d $n -j RETURN; done
+  # 属于“强制走代理”App 的包（带第 25 位）投到另一个 tproxy 口
+  _fp=$(force_port)
+  "$IPT" -t mangle -A $CH_PRE -m mark --mark $FMARK -p tcp -j TPROXY --on-port "$_fp" --tproxy-mark $MARK 2>/dev/null
+  "$IPT" -t mangle -A $CH_PRE -m mark --mark $FMARK -p udp -j TPROXY --on-port "$_fp" --tproxy-mark $MARK 2>/dev/null
   "$IPT" -t mangle -A $CH_PRE -p tcp -j TPROXY --on-port "$_tp" --tproxy-mark $MARK || return 1
   "$IPT" -t mangle -A $CH_PRE -p udp -j TPROXY --on-port "$_tp" --tproxy-mark $MARK || return 1
   "$IPT" -t mangle -I PREROUTING -j $CH_PRE || return 1
@@ -112,9 +126,15 @@ fw_up() {
   "$IPT" -t mangle -A $CH_OUT -m mark --mark $MARK -j RETURN
   "$IPT" -t mangle -A $CH_OUT -o lo -j RETURN
   "$IPT" -t mangle -A $CH_OUT -m owner --uid-owner 0 -j RETURN          # sing-box 自己（root）
+  # 先处理“强制直连”的 App：根本不让它们进 sing-box
   for u in $_uids; do
     case "$u" in ''|*[!0-9]*) continue ;; esac
     "$IPT" -t mangle -A $CH_OUT -m owner --uid-owner "$u" -j RETURN
+  done
+  # 再处理“强制走代理”的 App：额外打第 25 位，PREROUTING 会把它们投到 force 口
+  for u in $_uids_p; do
+    case "$u" in ''|*[!0-9]*) continue ;; esac
+    "$IPT" -t mangle -A $CH_OUT -m owner --uid-owner "$u" -j MARK --set-xmark $FULLMARK
   done
   for n in $PRIVATE_NETS; do "$IPT" -t mangle -A $CH_OUT -d $n -j RETURN; done
   "$IPT" -t mangle -A $CH_OUT -j MARK --set-xmark $MARK || return 1   # 0x1000000/0x1000000：只置位
@@ -135,7 +155,7 @@ fw_up() {
 
   echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null
   write_statefw "1"
-  log "iptables up: pre/out 已挂载, tproxy port=$_tp, 排除 uids=[$_uids]"
+  log "iptables up: pre/out 已挂载, tproxy port=$_tp, force port=$_fp, 直连 uids=[$_uids], 强制代理 uids=[$_uids_p]"
   return 0
 }
 

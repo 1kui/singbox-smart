@@ -131,8 +131,8 @@
   <!-- ================= 应用 ================= -->
   <section id="tab-apps" class="tab">
     <div class="card">
-      <div class="label">不走代理的应用（按 UID 排除）</div>
-      <div class="hint">只对 TPROXY 模式生效；TUN 模式按应用分流需要内核支持，暂不提供。</div>
+      <div class="label">按应用分流</div>
+      <div class="hint">每个应用三选一：<b>默认</b>＝跟随上面的分流规则；<b>走代理</b>＝它的全部流量强制走节点；<b>直接连</b>＝完全绕过代理。<br>TPROXY 模式靠 iptables 按 UID 分流（最可靠）；TUN 模式靠 sing-box 自己按 UID 匹配。</div>
       <input id="app-search" placeholder="搜索应用名或包名" autocomplete="off">
       <div id="app-list" class="applist"><div class="hint">点这里加载应用列表…</div></div>
       <div class="btns"><button id="btn-save-apps" class="primary">保存并重启</button></div>

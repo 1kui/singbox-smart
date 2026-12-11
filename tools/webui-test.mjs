@@ -30,6 +30,7 @@ const document = {
     if (sel === ".tab") return ids.filter(i => i.startsWith("tab-")).map(i => els.get(i));
     if (sel === "#app-list .approw") return [];
     if (sel === "#app-list input[data-uid]") return [];
+    if (sel === "#app-list select[data-uid]") return [];
     return [];
   },
   addEventListener: (ev, fn) => (docHandlers[ev] = fn),

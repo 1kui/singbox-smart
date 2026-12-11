@@ -9,7 +9,7 @@ find "$MOD" -name '*.sh' -print0 | xargs -0 sed -i \
   -e "s#/proc/sys/net/ipv6/conf#$ROOT/fakeproc/ipv6/conf#g" \
   -e "s#/dev/net/tun#$ROOT/dev/net/tun#g" \
   -e "s#/dev/tun#$ROOT/dev/tun#g"
-cp module/config/settings.json "$DATA/settings.json"
+node -e 'const fs=require("fs");const s=JSON.parse(fs.readFileSync("module/config/settings.json","utf8"));s.routing.app_proxy=[10123,10124];s.routing.app_direct=[10145];fs.writeFileSync(process.argv[1],JSON.stringify(s,null,2))' "$DATA/settings.json"
 echo 0 > "$ROOT/fakeproc/ipv6/conf/all/disable_ipv6"
 cp "$(dirname "$0")/iptables_stub.sh" "$BIN/iptables"
 cp "$(dirname "$0")/ip_stub.sh" "$BIN/ip"

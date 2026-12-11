@@ -39,6 +39,9 @@ chk "mangle 链挂在 PREROUTING（插入式 -I）" "-t mangle -I PREROUTING -j 
 chk "OUTPUT 也是 -I" "-t mangle -I OUTPUT -j SBX_OUT" "$IPT"
 chk "打标用带掩码的 set-xmark" "--set-xmark 0x1000000/0x1000000" "$IPT"
 chk "root 进程豁免" "-m owner --uid-owner 0 -j RETURN" "$IPT"
+chk "按应用强制直连（RETURN 不进 sing-box）" "-m owner --uid-owner 10145 -j RETURN" "$IPT"
+chk "按应用强制代理（打第25位）" "-m owner --uid-owner 10123 -j MARK --set-xmark 0x3000000/0x3000000" "$IPT"
+chk "PREROUTING 按第25位投到 force 口" "--mark 0x2000000/0x2000000 -p tcp -j TPROXY --on-port 17995" "$IPT"
 chk "conntrack REPLY 放行" "--ctdir REPLY -j ACCEPT" "$IPT"
 chk "TPROXY 带 masdown 掩码" "--tproxy-mark 0x1000000/0x1000000" "$IPT"
 IPL=$(cat "$SIM_IP_LOG")

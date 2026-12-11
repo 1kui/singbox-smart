@@ -16,6 +16,7 @@
       mode: "auto",          // auto | tproxy | tun
       resolved: "tproxy",    // WebUI 探测后的实际引擎（mode=auto 时生效）
       tproxy_port: 17890,
+      force_port: 17995,     // 强制走代理的 App 用这个 TPROXY 口（另一个 inbound）
       dns_port: 17891,
       api_port: 17892,
       log_level: "info",
@@ -54,7 +55,9 @@
       ipv6: false,
       udp: true,
       block_quic: true,
-      exclude_uids: [],
+      exclude_uids: [],      // 兼容旧版：等同 app_direct
+      app_direct: [],        // 按应用强制直连（UID）
+      app_proxy: [],         // 按应用强制走代理（UID）
       exclude_ips: [],       // 额外直连的 IP/CIDR（如代理服务器自身）
       force_proxy: [],       // 强制走代理：域名 / IP / CIDR（每行一个）
       force_direct: []       // 强制直连：域名 / IP / CIDR（每行一个）
@@ -86,6 +89,15 @@
     if (!Array.isArray(n.routing.exclude_ips)) n.routing.exclude_ips = [];
     if (!Array.isArray(n.routing.force_proxy)) n.routing.force_proxy = [];
     if (!Array.isArray(n.routing.force_direct)) n.routing.force_direct = [];
+    if (!Array.isArray(n.routing.app_direct)) n.routing.app_direct = [];
+    if (!Array.isArray(n.routing.app_proxy)) n.routing.app_proxy = [];
+    // 旧字段 exclude_uids 并入 app_direct，并去重
+    n.routing.app_direct = n.routing.app_direct
+      .concat(n.routing.exclude_uids || [])
+      .map(Number).filter(function (v) { return v > 0; })
+      .filter(function (v, i, a) { return a.indexOf(v) === i; });
+    n.routing.app_proxy = n.routing.app_proxy
+      .map(Number).filter(function (v) { return v > 0 && n.routing.app_direct.indexOf(v) < 0; });
     return n;
   }
 
@@ -236,6 +248,15 @@
       { protocol: "dns", action: "hijack-dns" },
       { ip_is_private: true, outbound: "direct" }
     ];
+    // 按应用强制走代理：TPROXY 模式下由独立 inbound（force_port）区分，最可靠
+    if (engine === "tproxy" && rt.app_proxy.length) {
+      rules.push({ inbound: ["tproxy-force"], outbound: "proxy" });
+    }
+    // TUN 模式没有 iptables 可打标，只能靠 sing-box 自己按 UID 匹配
+    if (engine === "tun" && (rt.app_proxy.length || rt.app_direct.length)) {
+      if (rt.app_direct.length) rules.push({ user_id: rt.app_direct, outbound: "direct" });
+      if (rt.app_proxy.length) rules.push({ user_id: rt.app_proxy, outbound: "proxy" });
+    }
     (rt.exclude_ips || []).forEach(function (ip) {
       if (!ip) return;
       rules.push({ ip_cidr: [ip], outbound: "direct" });
@@ -254,6 +275,7 @@
 
     cfg.route = {
       default_domain_resolver: "dns-cn",
+      find_process: engine === "tun" && (rt.app_proxy.length > 0 || rt.app_direct.length > 0),
       rule_set: [
         { type: "local", tag: "geosite-cn", format: "binary", path: DATA_DIR + "/rules/geosite-cn.srs" },
         { type: "local", tag: "geoip-cn", format: "binary", path: DATA_DIR + "/rules/geoip-cn.srs" }
@@ -285,6 +307,16 @@
         listen_port: en.tproxy_port,
         network: ["tcp", "udp"]
       });
+      // 强制走代理的 App 走这个口（iptables 按 UID 打不同 mark 分流到它）
+      if (rt.app_proxy.length) {
+        inbounds.push({
+          type: "tproxy",
+          tag: "tproxy-force",
+          listen: "::",
+          listen_port: en.force_port,
+          network: ["tcp", "udp"]
+        });
+      }
     }
     cfg.inbounds = inbounds;
 

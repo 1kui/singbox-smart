@@ -8,7 +8,8 @@
     "dns_port": 17891,
     "api_port": 17892,
     "log_level": "info",
-    "stack": "gvisor"
+    "stack": "gvisor",
+    "force_port": 17995
   },
   "node": {
     "type": "vless",
@@ -43,6 +44,10 @@
     "udp": true,
     "block_quic": true,
     "exclude_uids": [],
-    "exclude_ips": []
+    "exclude_ips": [],
+    "app_proxy": [],
+    "app_direct": [],
+    "force_proxy": [],
+    "force_direct": []
   }
 }

@@ -307,12 +307,24 @@
     } catch (e) { /* 退回仅包名 */ }
     if (!info.length) info = list.map(function (p) { return { packageName: p, appLabel: p, uid: null }; });
     info.sort(function (a, b) { return String(a.appLabel).localeCompare(String(b.appLabel), "zh"); });
-    var ex = S.routing.exclude_uids || [];
+    var apx = (S.routing.app_proxy || []).map(Number);
+    var adx = (S.routing.app_direct || []).map(Number);
     $("app-list").innerHTML = info.map(function (a) {
       var uid = a.uid == null ? "" : String(a.uid);
-      var checked = uid && ex.indexOf(uid) >= 0 ? " checked" : "";
-      return '<label class="approw"><input type="checkbox" data-uid="' + esc(uid) + '"' + checked + '>' +
-        '<span class="nm">' + esc(a.appLabel) + '<br><span class="pk">' + esc(a.packageName) + (uid ? " · uid " + uid : "") + "</span></span></label>";
+      var cur = "";
+      if (uid) {
+        if (apx.indexOf(parseInt(uid, 10)) >= 0) cur = "proxy";
+        else if (adx.indexOf(parseInt(uid, 10)) >= 0) cur = "direct";
+      }
+      var opts = [
+        ["", "默认"], ["proxy", "走代理"], ["direct", "直接连"]
+      ].map(function (o) {
+        return '<option value="' + o[0] + '"' + (cur === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
+      }).join("");
+      return '<div class="approw"><span class="nm">' + esc(a.appLabel) +
+        '<br><span class="pk">' + esc(a.packageName) + (uid ? " · uid " + uid : "") + "</span></span>" +
+        (uid ? '<select class="appsel" data-uid="' + esc(uid) + '">' + opts + "</select>" : "") +
+        "</div>";
     }).join("");
     appsLoaded = true;
   }
@@ -407,12 +419,19 @@
       });
     };
     $("btn-save-apps").onclick = function () {
-      var uids = [];
-      Array.prototype.forEach.call(document.querySelectorAll("#app-list input[data-uid]"), function (el) {
-        if (el.checked && el.dataset.uid) uids.push(parseInt(el.dataset.uid, 10));
+      var ap = [], ad = [];
+      Array.prototype.forEach.call(document.querySelectorAll("#app-list select[data-uid]"), function (el) {
+        var uid = parseInt(el.dataset.uid, 10);
+        if (!uid) return;
+        if (el.value === "proxy") ap.push(uid);
+        else if (el.value === "direct") ad.push(uid);
       });
-      S.routing.exclude_uids = uids;
-      apply(true).then(function () { toast("已应用（排除 " + uids.length + " 个应用）"); });
+      S.routing.app_proxy = ap;
+      S.routing.app_direct = ad;
+      S.routing.exclude_uids = [];   // 旧字段清空，避免和 app_direct 重复
+      apply(true).then(function () {
+        toast("已应用：走代理 " + ap.length + " 个，直连 " + ad.length + " 个");
+      });
     };
     $("btn-refresh-log").onclick = function () { showLog(); };
     $("btn-svc-log").onclick = function () { showLog("svc"); };

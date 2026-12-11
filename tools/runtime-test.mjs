@@ -31,13 +31,19 @@ cases.push(["域名型 DoH", { node: NODES.ss, routing: { dns_remote: "https://d
 cases.push(["排除 UID", { node: NODES.ss, routing: { exclude_uids: [10123, 10145] } }]);
 cases.push(["全局代理", { node: NODES.ss, routing: { mode: "global" } }]);
 cases.push(["全局直连", { node: NODES.ss, routing: { mode: "direct" } }]);
+cases.push(["按应用强制走代理(tproxy)", { node: NODES.ss, routing: { app_proxy: [10123, 10124] } }]);
+cases.push(["按应用强制直连(tproxy)", { node: NODES.ss, routing: { app_direct: [10145] } }]);
+cases.push(["按应用双向(tun)", { node: NODES.ss, engine: { mode: "tun", resolved: "tun" }, routing: { app_proxy: [10123], app_direct: [10145] } }]);
 cases.push(["手动名单 force_proxy/force_direct", { node: NODES.ss, routing: { force_proxy: ["google.com", "*.youtube.com", "1.1.1.1"], force_direct: ["example.cn", "223.5.5.5/32", "10.0.0.0/8"] } }]);
 
 function runOnce(name, idx) {
   const cfg = G.buildConfig(G.normalize(cases[idx][1]));
   cfg.route.rule_set.forEach(r => { r.path = "module/rules/" + r.path.split("/").pop(); });
-  // 无特权也能起的入站，端口按序号错开
-  cfg.inbounds = [{ type: "socks", tag: "socks-in", listen: "127.0.0.1", listen_port: 28000 + idx }];
+  // 无特权也能起的入站（保留原 tag，否则 inbound 规则引用不到；端口按序号错开）
+  cfg.inbounds = (cfg.inbounds || []).map(function (ib, k) {
+    return { type: "socks", tag: ib.tag, listen: "127.0.0.1", listen_port: 28000 + idx * 10 + k };
+  });
+  if (!cfg.inbounds.length) cfg.inbounds = [{ type: "socks", tag: "socks-in", listen: "127.0.0.1", listen_port: 28000 + idx }];
   cfg.experimental.clash_api.external_controller = "127.0.0.1:" + (29000 + idx);
   cfg.experimental.cache_file.path = `${TMP}/cache-${idx}.db`;
   cfg.log = { level: "warn" };
