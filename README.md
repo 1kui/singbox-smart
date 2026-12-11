@@ -73,6 +73,7 @@ App 发包
 | 提示"本机 iptables 不支持 TPROXY" | 切 TUN 模式；或把诊断脚本输出发我 |
 | 启动了但网页打不开 | 先 `sh scripts/stop.sh` 恢复直连，再看 sing-box.log 里的节点报错（多半是 UUID/密码/SNI 填错） |
 | 完全没网 | `sh scripts/stop.sh` 会同时拆 iptables、删 ip rule、恢复 IPv6 |
+| sing-box 崩溃后没网 | 内置看门狗每 30s 检查，进程没了会自动拆规则恢复直连 |
 | 某个 App 不走代理 | 应用页勾选它（按 UID 排除） |
 
 **一键恢复直连**（任何异常时）：

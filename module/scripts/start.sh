@@ -69,6 +69,9 @@ fi
   echo "kernel=$(uname -r)"
   echo "version=$("$BIN" version 2>/dev/null | head -1 | sed 's/sing-box version //')"
 } > "$STATE"
+nohup sh "$MODDIR/scripts/watchdog.sh" >/dev/null 2>&1 &
+echo $! > "$RUNDIR/watchdog.pid"
+log "watchdog pid=$(cat "$RUNDIR/watchdog.pid" 2>/dev/null)"
 log "启动成功 pid=$PID engine=$ENGINE"
 echo "OK: started pid=$PID engine=$ENGINE"
 drop_lock
