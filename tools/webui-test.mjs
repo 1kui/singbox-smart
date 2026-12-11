@@ -120,6 +120,7 @@ eq("reality 公钥带入", parsed && parsed.outbounds[0].tls?.reality?.public_ke
 ok("调用了 restart.sh", CALLS.some(c => c.includes("restart.sh")));
 const st = FILES.get(DATA + "/settings.json");
 ok("settings.json 可解析且含 node", !!st && JSON.parse(st).node.server === "203.0.113.9");
+ok("写入了 genver（配置版本闸门）", String(FILES.get(DATA + "/genver") || "").trim() === "3", FILES.get(DATA + "/genver"));
 
 console.log("== 状态刷新 ==");
 els.get("btn-start").onclick();

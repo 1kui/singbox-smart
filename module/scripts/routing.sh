@@ -49,10 +49,22 @@ write_statefw() { echo "$1" > "$RUNDIR/fw" 2>/dev/null; }
 
 # ---------- 策略路由 ----------
 iprule_up() {
+  # 不同 iproute2/toybox 对掩码写法宽容度不同：带掩码和裸值都删一遍
   ip rule del fwmark $MARK table $TABLE 2>/dev/null
+  ip rule del fwmark ${MARK%%/*} table $TABLE 2>/dev/null
   ip route flush table $TABLE 2>/dev/null
-  ip rule add fwmark $MARK table $TABLE pref $PREF 2>/dev/null || log "ip rule add 失败"
+  ip rule add fwmark $MARK table $TABLE pref $PREF 2>/dev/null || log "ip rule add 失败（可能已存在）"
   ip route add local 0.0.0.0/0 dev lo table $TABLE 2>/dev/null || log "ip route add 失败"
+  # 自检：规则/路由真到位才继续，否则包被打标却没有出路 = 静默断网
+  # 注意：ip rule show 输出的是 "lookup <table>"，不是 "table <table>"
+  if ! ip rule show 2>/dev/null | grep -q "lookup $TABLE"; then
+    log "自检失败：ip rule 中没有 lookup $TABLE（当前共 $(ip rule show 2>/dev/null | wc -l) 条）"
+    return 1
+  fi
+  if ! ip route show table $TABLE 2>/dev/null | grep -q "dev lo"; then
+    log "自检失败：table $TABLE 中没有 local 路由"
+    return 1
+  fi
   log "iprule: $(ip rule show 2>/dev/null | grep -c .) rules, table $TABLE=$(ip route show table $TABLE 2>/dev/null | head -1)"
 }
 iprule_down() {

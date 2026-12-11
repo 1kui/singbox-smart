@@ -2,7 +2,7 @@
 set -u
 ROOT="$1"; ADB="$ROOT/adb"; MOD="$ADB/modules/singbox-smart"; DATA="$ADB/singbox-smart"
 export PATH="$ROOT/bin:$PATH"
-export SIM_IPT_LOG="$ROOT/ipt.log" SIM_IP_LOG="$ROOT/ip.log" SIM_IPT_STATE="$ROOT/ipt.state"
+export SIM_IPT_LOG="$ROOT/ipt.log" SIM_IP_LOG="$ROOT/ip.log" SIM_IPT_STATE="$ROOT/ipt.state" SIM_IP_RULES="$ROOT/ip.rules" SIM_IP_ROUTES="$ROOT/ip.routes"
 rm -f "$SIM_IPT_STATE"
 PASS=0; FAIL=0
 chk() { # chk 名称 期望子串 实际
@@ -16,11 +16,18 @@ echo "== 1. 没配置就启动 =="
 out=$(S start.sh); chk "缺 config.json 时给出明确提示" "缺少配置文件" "$out"
 chk "state 记为未运行" "running=0" "$(cat "$DATA/run/state" 2>/dev/null)"
 
+echo "== 1b. 旧版配置闸门 =="
+printf '{"inbounds":[{"type":"tproxy","tag":"t","listen_port":17890}],"outbounds":[]}' > "$DATA/config.json"
+rm -f "$DATA/genver"
+out=$(S start.sh); chk "旧版 config（无 genver）被拦下" "配置由旧版本生成" "$out"
+rm -f "$DATA/config.json"
+
 echo "== 2. probe =="
 out=$(S probe.sh); chk "probe 推荐 tproxy" "recommend=tproxy" "$out"; chk "probe 报 tproxy=1" "tproxy=1" "$out"
 
 echo "== 3. 正常启动（tproxy） =="
 printf '{"log":{"level":"info"},"inbounds":[{"type":"tproxy","tag":"tproxy-in","listen":"::","listen_port":17890,"network":["tcp","udp"]}],"outbounds":[{"type":"direct","tag":"direct"}]}' > "$DATA/config.json"
+  echo 3 > "$DATA/genver"
 : > "$SIM_IPT_LOG"; : > "$SIM_IP_LOG"
 out=$(S start.sh); chk "启动成功" "OK: started" "$out"
 chk "state running=1" "running=1" "$(cat "$DATA/run/state")"
@@ -72,18 +79,21 @@ chkn "失败后没留下 ip rule" "ip rule add" "$(cat "$SIM_IP_LOG" | tail -2 |
 
 echo "== 9. TUN 模式 =="
 printf '{"log":{"level":"info"},"inbounds":[{"type":"tun","tag":"tun-in","auto_route":true}],"outbounds":[{"type":"direct","tag":"direct"}]}' > "$DATA/config.json"
+  echo 3 > "$DATA/genver"
 touch "$ROOT/dev/tun"
 out=$(S start.sh); chk "TUN 启动成功" "engine=tun" "$out"
 S stop.sh >/dev/null
 
 echo "== 10. sing-box 起不来 =="
 printf '{"inbounds":[{"type":"tproxy","tag":"t","listen_port":17890}],"outbounds":[]}' > "$DATA/config.json"
+  echo 3 > "$DATA/genver"
 out=$(SIM_RUN_OK=0 sh "$MOD/scripts/start.sh" 2>&1)
 chk "启动即退出时报错" "sing-box 启动即退出" "$out"
 chk "并已回滚 state" "running=0" "$(cat "$DATA/run/state")"
 
 echo "== 11. 看门狗 =="
 printf '{"inbounds":[{"type":"tproxy","tag":"t","listen_port":17890}],"outbounds":[]}' > "$DATA/config.json"
+  echo 3 > "$DATA/genver"
 S start.sh >/dev/null; PID=$(cat "$DATA/run/sing-box.pid"); kill -9 "$PID" 2>/dev/null
 WD=$(cat "$DATA/run/watchdog.pid" 2>/dev/null); [ -n "$WD" ] && kill -9 "$WD" 2>/dev/null
 sh "$MOD/scripts/watchdog.sh" >/dev/null 2>&1 &

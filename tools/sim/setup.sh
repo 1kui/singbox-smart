@@ -12,15 +12,7 @@ find "$MOD" -name '*.sh' -print0 | xargs -0 sed -i \
 cp module/config/settings.json "$DATA/settings.json"
 echo 0 > "$ROOT/fakeproc/ipv6/conf/all/disable_ipv6"
 cp "$(dirname "$0")/iptables_stub.sh" "$BIN/iptables"
-cat > "$BIN/ip" <<'EOF'
-#!/bin/bash
-echo "ip $*" >> "${SIM_IP_LOG:-/dev/null}"
-case "$1" in
-  rule)  [ "${2:-}" = show ] && echo "0:	from all lookup local"; exit 0 ;;
-  route) [ "${2:-}" = show ] && echo "local default dev lo scope host"; exit 0 ;;
-esac
-exit 0
-EOF
+cp "$(dirname "$0")/ip_stub.sh" "$BIN/ip"
 cat > "$BIN/sing-box" <<'EOF'
 #!/bin/bash
 case "$1" in

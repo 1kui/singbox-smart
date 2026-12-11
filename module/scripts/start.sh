@@ -31,6 +31,13 @@ if ! "$BIN" check -c "$CONF" > "$RUNDIR/check.log" 2>&1; then
   fail "-" "配置校验失败: $(tail -1 "$RUNDIR/check.log")"
 fi
 
+# 配置版本闸门：旧版生成器产出的 config.json 可能带已废弃字段（如 DNS detour），
+# 会让 sing-box 直接 FATAL。与其让用户猜，不如明确要求重建。
+GV=$(cat "$DATA_DIR/genver" 2>/dev/null)
+if [ "$GV" != "3" ]; then
+  fail "-" "配置由旧版本生成（genver=${GV:-无}）：打开 WebUI 会自动重建，或点一次「保存」"
+fi
+
 # 配置里的入站类型决定引擎
 ENGINE=tproxy
 grep -q '"type"[[:space:]]*:[[:space:]]*"tun"' "$CONF" && ENGINE=tun
@@ -41,7 +48,7 @@ log "=== start engine=$ENGINE ==="
 if [ "$ENGINE" = tproxy ]; then
   has_tproxy || fail tproxy "本机 iptables 不支持 TPROXY，请改用 TUN 模式（WebUI→状态→工作模式）"
   _tp=$(tproxy_port)
-  iprule_up
+  iprule_up || { iprule_down; fail tproxy "策略路由设置失败：ip rule / ip route 没生效（见 logs/service.log）"; }
   fw_up "$_tp" || { fw_down; fail tproxy "iptables 规则设置失败"; }
 else
   tun_node_ok || fail tun "找不到 /dev/tun，无法使用 TUN 模式"

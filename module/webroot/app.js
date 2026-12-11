@@ -8,6 +8,7 @@
   var DATA = G.DATA_DIR, MOD = G.MOD_DIR;
   var SETTINGS = DATA + "/settings.json";
   var CONFIG = DATA + "/config.json";
+  var GENVER = 3;          // 生成器版本：配置结构一改就 +1，旧 config.json 会被自动重建
   var S = null;            // 当前 settings
   var appsLoaded = false;
 
@@ -166,7 +167,22 @@
       if (txt) { try { parsed = JSON.parse(txt); } catch (e) { toast("settings.json 解析失败，已用默认值"); } }
       S = G.normalize(parsed || {});
       applyToUi();
-      return S;
+      return ensureFreshConfig().then(function () { return S; });
+    });
+  }
+
+  // 模块升级后，设备上的 config.json 可能是旧版生成器写的（含已废弃字段），
+  // 这里比对版本号自动重建一次：用户只要打开 WebUI 就自愈。
+  function ensureFreshConfig() {
+    return exec("cat " + DATA + "/genver 2>/dev/null; echo ---; test -f " + CONFIG + " && echo HAVE").then(function (r) {
+      var out = String(r.out || "");
+      var ver = out.split("---")[0].trim();
+      var hasCfg = out.indexOf("HAVE") >= 0;
+      if (ver === String(GENVER) && hasCfg) return;
+      toast("检测到旧版/缺失的配置，正在自动重建…", 3000);
+      return apply(false).then(function (ok) {
+        if (ok) toast("配置已按当前版本重建，点「启动」生效", 3500);
+      });
     });
   }
 
@@ -199,7 +215,7 @@
       try { cfg = G.buildConfig(S); } catch (e) { toast("配置生成失败: " + e.message); return false; }
     return writeFile(SETTINGS, JSON.stringify(S, null, 2))
       .then(function (ok) { if (!ok) throw new Error("写 settings.json 失败"); return writeFile(CONFIG, JSON.stringify(cfg, null, 2)); })
-      .then(function (ok) { if (!ok) throw new Error("写 config.json 失败"); })
+      .then(function (ok) { if (!ok) throw new Error("写 config.json 失败"); return writeFile(DATA + "/genver", String(GENVER)); })
       .then(function () {
         // 回读校验：写进去的必须是能被 JSON.parse 的完整配置
         return readFile(CONFIG).then(function (txt) {
