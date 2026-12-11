@@ -34,7 +34,7 @@ App 发包
 
 1. 下载 `dist/singbox-smart-vX.Y.Z.zip`（或 Releases 里的产物）。
 2. Nova 管理器 → 模块 → **从本地安装** → 选 zip。
-3. 重启（或点模块卡片上的「执行」按钮立刻启停）。
+3. **不用重启**：模块已申请 Nova 热安装（`MODULE_HOT_INSTALL_REQUEST=true`），装完直接打开 WebUI 即可。想开机自动生效就下次重启一次。
 4. 打开模块的 **WebUI**（Nova 模块卡片 → 网页图标），填节点信息 → 保存。
 
 > 首次开机不会自动生效：`config.json` 要等你在 WebUI 里保存一次才会生成（脚本会明确提示"缺少配置文件"）。

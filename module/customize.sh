@@ -92,4 +92,13 @@ chmod 0755 "$DATA_DIR" 2>/dev/null
 if [ ! -e /dev/tun ] && [ ! -e /dev/net/tun ]; then
   ui_print "! 未发现 /dev/tun —— 将只能走 TPROXY 模式"
 fi
-ui_print "- 完成。重启后生效；也可在 Nova 里点模块「执行」按钮立刻启动。"
+# --- 7. 申请热安装：Nova/KSU 支持时免重启即生效 -------------------
+# 本模块不往 system/ 挂任何文件，装的只是 /data/adb 下的脚本+二进制+WebUI，
+# 所以热安装完立刻能用（只有"开机自动启动"要等下次开机）。
+if [ "${KSU_HAS_HOT_INSTALL:-false}" = "true" ]; then
+  MODULE_HOT_INSTALL_REQUEST=true
+  ui_print "- 已申请热安装：不用重启，打开 WebUI 点「启动」即可"
+else
+  ui_print "- 当前管理器不支持热安装，重启后生效"
+fi
+ui_print "- 完成。"

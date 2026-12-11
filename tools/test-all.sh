@@ -9,6 +9,7 @@ run() { echo; echo "########## $1"; shift; "$@" || { echo ">>> 失败: $*"; fail
 if [ -x "$SB_BIN" ]; then
   run "配置变体校验 (6 协议 × 3 引擎 × 2 传输层)" node tools/validate.js
   run "边界配置校验" node tools/edge-cases.mjs
+  run "运行时校验（真跑 sing-box run，抓 check 查不出的错）" node tools/runtime-test.mjs
   run "分享链解析校验" bash -c "SB_BIN=$SB_BIN node tools/test-links.mjs"
 else
   echo "跳过 sing-box 相关校验（没有 $SB_BIN，先跑 node tools/build.mjs）"

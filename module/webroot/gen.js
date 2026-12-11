@@ -87,7 +87,11 @@
 
   var RE_IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
-  /* ---------- DNS 服务器条目 ---------- */
+  /* ---------- DNS 服务器条目 ----------
+   * 注意：detour 写 "direct" 时 sing-box 1.14 会在【运行时】报
+   *   "detour to an empty direct outbound makes no sense"
+   * （`sing-box check` 查不出来！），所以直连 DNS 一律不写 detour ——
+   * DNS 服务器在不指定 detour 时本来就是直接拨号（不走 route 规则）。 */
   function dnsServer(tag, value, detour, fallbackResolver) {
     var v = String(value || "").trim();
     var m = /^(https?):\/\/([^\/]+)(\/.*)?$/.exec(v);
@@ -96,10 +100,12 @@
       var s = { type: m[1] === "https" ? "https" : "http", tag: tag, server: host };
       if (m[1] === "https") s.path = m[3] || "/dns-query";
       if (!RE_IPV4.test(host) && fallbackResolver) s.domain_resolver = fallbackResolver;
-      if (detour) s.detour = detour;
+      if (detour && detour !== "direct") s.detour = detour;
       return s;
     }
-    return { type: "udp", tag: tag, server: v || "223.5.5.5", detour: detour || "direct" };
+    var u = { type: "udp", tag: tag, server: v || "223.5.5.5" };
+    if (detour && detour !== "direct") u.detour = detour;
+    return u;
   }
 
   /* ---------- 出站 ---------- */
