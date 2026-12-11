@@ -7,7 +7,7 @@ STATE=$RUNDIR/state
 fail() {
   log "start 失败: $*"
   fw_down 2>/dev/null
-  ipv6_up 2>/dev/null
+  [ -f "$RUNDIR/ipv6_off" ] && { ipv6_up 2>/dev/null; rm -f "$RUNDIR/ipv6_off"; }
   { echo "running=0"; echo "engine=$1"; echo "err=$2"; echo "kernel=$(uname -r)"; echo "version=$($BIN version 2>/dev/null | head -1)"; } > "$STATE"
   echo "ERR: $2"
   drop_lock
@@ -48,17 +48,26 @@ else
 fi
 
 # IPv6 策略：关闭时整栈禁用（比只挡 53 端口干净）
-if [ "$(jget "$SETTINGS" ipv6)" = "false" ]; then ipv6_down; IPV6_OFF=1; fi
+if [ "$(jget "$SETTINGS" ipv6)" = "false" ]; then ipv6_down; IPV6_OFF=1; : > "$RUNDIR/ipv6_off"; fi
 
 # 启动 sing-box（root 运行；日志走配置文件 output）
-nohup "$BIN" run -c "$CONF" >/dev/null 2>>"$LOGDIR/stderr.log" &
-PID=$!
-echo "$PID" > "$PIDF"
+# setsid 起独立会话：避免 WebUI 那侧的 shell 退出后把子进程一起带走
+rm -f "$PIDF"
+if command -v setsid >/dev/null 2>&1; then
+  setsid "$BIN" run -c "$CONF" >/dev/null 2>>"$LOGDIR/stderr.log" &
+else
+  nohup "$BIN" run -c "$CONF" >/dev/null 2>>"$LOGDIR/stderr.log" &
+fi
+_WRAP=$!
 sleep 2
-if ! kill -0 "$PID" 2>/dev/null; then
+# $! 可能是 setsid 包装进程（setsid 在特定情况下会 fork），
+# 必须按 /proc 里的真实 cmdline 找 sing-box 本体，否则 stop.sh 会杀错人、留下孤儿进程。
+PID=$(sb_pid 2>/dev/null)
+if [ -z "$PID" ]; then
   _e=$(tail -3 "$LOGDIR/stderr.log" 2>/dev/null | tr '\n' ' ')
   fail "$ENGINE" "sing-box 启动即退出: $_e"
 fi
+echo "$PID" > "$PIDF"
 [ "$IPV6_OFF" = 1 ] && log "IPv6 已禁用"
 
 {
@@ -69,7 +78,11 @@ fi
   echo "kernel=$(uname -r)"
   echo "version=$("$BIN" version 2>/dev/null | head -1 | sed 's/sing-box version //')"
 } > "$STATE"
-nohup sh "$MODDIR/scripts/watchdog.sh" >/dev/null 2>&1 &
+if command -v setsid >/dev/null 2>&1; then
+  setsid sh "$MODDIR/scripts/watchdog.sh" >/dev/null 2>&1 &
+else
+  nohup sh "$MODDIR/scripts/watchdog.sh" >/dev/null 2>&1 &
+fi
 echo $! > "$RUNDIR/watchdog.pid"
 log "watchdog pid=$(cat "$RUNDIR/watchdog.pid" 2>/dev/null)"
 log "启动成功 pid=$PID engine=$ENGINE"

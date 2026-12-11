@@ -15,9 +15,9 @@ IPT=iptables
 CH_PRE=SBX_PRE       # mangle PREROUTING：TPROXY
 CH_OUT=SBX_OUT       # mangle OUTPUT：打标
 CH_Q=SBX_QUIC        # filter OUTPUT：禁 QUIC
-MARK=0x1000000
+MARK=0x1000000/0x1000000   # 必须带掩码：只置第 24 位，不抹掉 netd 打的低 16 位网络 ID
 TABLE=10001
-PREF=20000
+PREF=15900
 
 PRIVATE_NETS="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4 255.255.255.255/32"
 
@@ -66,17 +66,17 @@ fw_up() {
   _uids=$(list_uids)
 
   # PREROUTING 链
-  "$IPT" -t mangle -D PREROUTING -j $CH_PRE 2>/dev/null
+  _unjump "-t mangle" PREROUTING $CH_PRE
   "$IPT" -t mangle -F $CH_PRE 2>/dev/null; "$IPT" -t mangle -X $CH_PRE 2>/dev/null
   "$IPT" -t mangle -N $CH_PRE || return 1
   "$IPT" -t mangle -A $CH_PRE -m conntrack --ctdir REPLY -j ACCEPT
   for n in $PRIVATE_NETS; do "$IPT" -t mangle -A $CH_PRE -d $n -j RETURN; done
   "$IPT" -t mangle -A $CH_PRE -p tcp -j TPROXY --on-port "$_tp" --tproxy-mark $MARK || return 1
   "$IPT" -t mangle -A $CH_PRE -p udp -j TPROXY --on-port "$_tp" --tproxy-mark $MARK || return 1
-  "$IPT" -t mangle -A PREROUTING -j $CH_PRE || return 1
+  "$IPT" -t mangle -I PREROUTING -j $CH_PRE || return 1
 
   # OUTPUT 链：打标（真正的“本机流量”入口）
-  "$IPT" -t mangle -D OUTPUT -j $CH_OUT 2>/dev/null
+  _unjump "-t mangle" OUTPUT $CH_OUT
   "$IPT" -t mangle -F $CH_OUT 2>/dev/null; "$IPT" -t mangle -X $CH_OUT 2>/dev/null
   "$IPT" -t mangle -N $CH_OUT || return 1
   "$IPT" -t mangle -A $CH_OUT -m mark --mark $MARK -j RETURN
@@ -87,15 +87,15 @@ fw_up() {
     "$IPT" -t mangle -A $CH_OUT -m owner --uid-owner "$u" -j RETURN
   done
   for n in $PRIVATE_NETS; do "$IPT" -t mangle -A $CH_OUT -d $n -j RETURN; done
-  "$IPT" -t mangle -A $CH_OUT -j MARK --set-xmark $MARK || return 1
-  "$IPT" -t mangle -A OUTPUT -j $CH_OUT || return 1
+  "$IPT" -t mangle -A $CH_OUT -j MARK --set-xmark $MARK || return 1   # 0x1000000/0x1000000：只置位
+  "$IPT" -t mangle -I OUTPUT -j $CH_OUT || return 1
 
   # 防回环：核心自己打 tproxy 端口必须被拒（否则自连自）
   "$IPT" -A OUTPUT -d 127.0.0.1 -p tcp -m owner --uid-owner 0 --dport "$_tp" -j REJECT 2>/dev/null
 
   # QUIC 阻断（可选）：让 443 强制回落 TCP，避免部分网络 UDP 不通时卡顿
   if [ "$(sget block_quic)" = "true" ] || [ "$(sget block_quic)" = "1" ]; then
-    "$IPT" -D OUTPUT -j $CH_Q 2>/dev/null
+    _unjump "" OUTPUT $CH_Q
     "$IPT" -F $CH_Q 2>/dev/null; "$IPT" -X $CH_Q 2>/dev/null
     "$IPT" -N $CH_Q 2>/dev/null
     "$IPT" -A $CH_Q -m owner --uid-owner 0 -j RETURN 2>/dev/null
@@ -109,8 +109,14 @@ fw_up() {
   return 0
 }
 
+_unjump() {   # 循环删光所有同名跳转，否则 -X 报 chain is referenced，下次 -N 直接失败
+  while "$IPT" $1 -D "$2" -j "$3" 2>/dev/null; do :; done
+}
+
 fw_down() {
-  "$IPT" -t mangle -D OUTPUT -j $CH_OUT 2>/dev/null
+  _unjump "-t mangle" OUTPUT $CH_OUT
+  _unjump "-t mangle" PREROUTING $CH_PRE
+  _unjump "" OUTPUT $CH_Q
   "$IPT" -t mangle -F $CH_OUT 2>/dev/null; "$IPT" -t mangle -X $CH_OUT 2>/dev/null
   "$IPT" -t mangle -D PREROUTING -j $CH_PRE 2>/dev/null
   "$IPT" -t mangle -F $CH_PRE 2>/dev/null; "$IPT" -t mangle -X $CH_PRE 2>/dev/null

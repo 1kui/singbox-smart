@@ -12,7 +12,7 @@ else
   echo "pid="
 fi
 if [ -f "$STATE" ]; then
-  grep -v '^running=\|^pid=' "$STATE"
+  grep -v -e '^running=' -e '^pid=' "$STATE"
 fi
 _srv=$(sed -n 's/.*"server"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SETTINGS" 2>/dev/null | head -1)
 _prt=$(sed -n 's/.*"server_port"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$SETTINGS" 2>/dev/null | head -1)

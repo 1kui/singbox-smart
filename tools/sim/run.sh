@@ -1,0 +1,100 @@
+#!/bin/bash
+set -u
+ROOT="$1"; ADB="$ROOT/adb"; MOD="$ADB/modules/singbox-smart"; DATA="$ADB/singbox-smart"
+export PATH="$ROOT/bin:$PATH"
+export SIM_IPT_LOG="$ROOT/ipt.log" SIM_IP_LOG="$ROOT/ip.log" SIM_IPT_STATE="$ROOT/ipt.state"
+rm -f "$SIM_IPT_STATE"
+PASS=0; FAIL=0
+chk() { # chk 名称 期望子串 实际
+  if printf '%s' "$3" | grep -qF -- "$2"; then PASS=$((PASS+1)); printf '  ✅ %s\n' "$1";
+  else FAIL=$((FAIL+1)); printf '  ❌ %s\n     期望含: %s\n     实际: %s\n' "$1" "$2" "$(printf '%s' "$3" | head -3 | tr '\n' '|')"; fi
+}
+chkn() { if printf '%s' "$3" | grep -qF -- "$2"; then FAIL=$((FAIL+1)); printf '  ❌ %s（不该出现: %s）\n' "$1" "$2"; else PASS=$((PASS+1)); printf '  ✅ %s\n' "$1"; fi; }
+S() { sh "$MOD/scripts/$1" 2>&1; }
+
+echo "== 1. 没配置就启动 =="
+out=$(S start.sh); chk "缺 config.json 时给出明确提示" "缺少配置文件" "$out"
+chk "state 记为未运行" "running=0" "$(cat "$DATA/run/state" 2>/dev/null)"
+
+echo "== 2. probe =="
+out=$(S probe.sh); chk "probe 推荐 tproxy" "recommend=tproxy" "$out"; chk "probe 报 tproxy=1" "tproxy=1" "$out"
+
+echo "== 3. 正常启动（tproxy） =="
+printf '{"log":{"level":"info"},"inbounds":[{"type":"tproxy","tag":"tproxy-in","listen":"::","listen_port":17890,"network":["tcp","udp"]}],"outbounds":[{"type":"direct","tag":"direct"}]}' > "$DATA/config.json"
+: > "$SIM_IPT_LOG"; : > "$SIM_IP_LOG"
+out=$(S start.sh); chk "启动成功" "OK: started" "$out"
+chk "state running=1" "running=1" "$(cat "$DATA/run/state")"
+chk "pid 文件存在" "" "$([ -f "$DATA/run/sing-box.pid" ] && echo ok || echo '')"
+PF=$(cat "$DATA/run/sing-box.pid" 2>/dev/null)
+chk "pid 文件里是真实 sing-box 进程（不是 setsid 包装）" "1" "$(tr "\0" " " < "/proc/$PF/cmdline" 2>/dev/null | grep -c "bin/sing-box")"
+IPT=$(cat "$SIM_IPT_LOG")
+chk "mangle 链挂在 PREROUTING（插入式 -I）" "-t mangle -I PREROUTING -j SBX_PRE" "$IPT"
+chk "OUTPUT 也是 -I" "-t mangle -I OUTPUT -j SBX_OUT" "$IPT"
+chk "打标用带掩码的 set-xmark" "--set-xmark 0x1000000/0x1000000" "$IPT"
+chk "root 进程豁免" "-m owner --uid-owner 0 -j RETURN" "$IPT"
+chk "conntrack REPLY 放行" "--ctdir REPLY -j ACCEPT" "$IPT"
+chk "TPROXY 带 masdown 掩码" "--tproxy-mark 0x1000000/0x1000000" "$IPT"
+IPL=$(cat "$SIM_IP_LOG")
+chk "ip rule 用掩码匹配" "fwmark 0x1000000/0x1000000 table 10001 pref 15900" "$IPL"
+chk "ip route local default dev lo" "local 0.0.0.0/0 dev lo table 10001" "$IPL"
+chk "IPv6 已标记为关过" "" "$([ -f "$DATA/run/ipv6_off" ] && echo ok || echo '')"
+chk "watchdog 起了" "" "$([ -f "$DATA/run/watchdog.pid" ] && echo ok || echo '')"
+
+echo "== 4. 重复启动 =="
+out=$(S start.sh); chk "幂等：已在运行直接返回" "already running" "$out"
+
+echo "== 5. status =="
+out=$(S status.sh); chk "status running=1" "running=1" "$out"
+chk "status 有 engine" "engine=tproxy" "$out"
+n=$(printf '%s' "$out" | grep -c '^running='); chk "running= 只出现一次（toybox grep 兼容）" "1" "$n"
+
+echo "== 6. action.sh 一键关 =="
+out=$(sh "$MOD/action.sh" 2>&1); chk "action 检测到运行中并停止" "正在停止" "$out"
+chk "停止后 running=0" "running=0" "$(cat "$DATA/run/state")"
+IPT=$(cat "$SIM_IPT_LOG")
+chk "拆链 -D PREROUTING" "-t mangle -D PREROUTING -j SBX_PRE" "$IPT"
+left=1
+for try in 1 2 3 4; do
+  left=$(ls /proc | grep -E "^[0-9]+$" | while read -r d; do c=$(tr "\0" " " < "/proc/$d/cmdline" 2>/dev/null); case "$c" in *"$MOD/bin/sing-box"*) echo "$c";; esac; done | wc -l)
+  [ "$left" = 0 ] && break
+  sleep 1
+done
+chk "stop 后没有残留 sing-box 进程" "0" "$left"
+
+echo "== 7. 配置非法 =="
+SIM_CHECK_OK=0 out=$(SIM_CHECK_OK=0 sh "$MOD/scripts/start.sh" 2>&1)
+chk "配置校验失败有提示" "配置校验失败" "$out"
+
+echo "== 8. TPROXY 不被支持 =="
+out=$(SIM_TPROXY_OK=0 sh "$MOD/scripts/start.sh" 2>&1)
+chk "提示切 TUN" "请改用 TUN 模式" "$out"
+chkn "失败后没留下 ip rule" "ip rule add" "$(cat "$SIM_IP_LOG" | tail -2 | grep -v del)"
+
+echo "== 9. TUN 模式 =="
+printf '{"log":{"level":"info"},"inbounds":[{"type":"tun","tag":"tun-in","auto_route":true}],"outbounds":[{"type":"direct","tag":"direct"}]}' > "$DATA/config.json"
+touch "$ROOT/dev/tun"
+out=$(S start.sh); chk "TUN 启动成功" "engine=tun" "$out"
+S stop.sh >/dev/null
+
+echo "== 10. sing-box 起不来 =="
+printf '{"inbounds":[{"type":"tproxy","tag":"t","listen_port":17890}],"outbounds":[]}' > "$DATA/config.json"
+out=$(SIM_RUN_OK=0 sh "$MOD/scripts/start.sh" 2>&1)
+chk "启动即退出时报错" "sing-box 启动即退出" "$out"
+chk "并已回滚 state" "running=0" "$(cat "$DATA/run/state")"
+
+echo "== 11. 看门狗 =="
+printf '{"inbounds":[{"type":"tproxy","tag":"t","listen_port":17890}],"outbounds":[]}' > "$DATA/config.json"
+S start.sh >/dev/null; PID=$(cat "$DATA/run/sing-box.pid"); kill -9 "$PID" 2>/dev/null
+WD=$(cat "$DATA/run/watchdog.pid" 2>/dev/null); [ -n "$WD" ] && kill -9 "$WD" 2>/dev/null
+sh "$MOD/scripts/watchdog.sh" >/dev/null 2>&1 &
+WDPID=$!; sleep 33; kill -9 $WDPID 2>/dev/null
+chk "看门狗把状态改成未运行" "running=0" "$(cat "$DATA/run/state")"
+chk "看门狗写了原因" "异常退出" "$(cat "$DATA/run/state")"
+
+echo "== 12. 卸载 =="
+S start.sh >/dev/null
+out=$(sh "$MOD/uninstall.sh" 2>&1)
+chk "卸载时真的调了 stop（拆规则）" "SBX_PRE" "$(cat "$SIM_IPT_LOG" | tail -20)"
+
+echo
+echo "===== PASS=$PASS FAIL=$FAIL ====="

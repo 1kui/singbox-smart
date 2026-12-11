@@ -36,9 +36,11 @@ if ! "$MODPATH/bin/sing-box" version >/dev/null 2>&1; then
   ui_print "- 包内二进制不可用，尝试在线下载…"
   . "$MODPATH/scripts/common.sh" 2>/dev/null
   dl_ok=0
+  _sbv="${SB_VER:-v1.14.9}"          # 必须带默认值，否则 ${SB_VER#v} 会拼出 sing-box--android-arm64
+  _sbvnum="${_sbv#v}"
   for url in \
     "https://github.com/${REPO_SLUG:-1kui/singbox-smart}/releases/latest/download/sing-box-$ARCH" \
-    "https://github.com/SagerNet/sing-box/releases/download/${SB_VER:-v1.14.9}/sing-box-${SB_VER#v}-android-$ARCH.tar.gz" ; do
+    "https://github.com/SagerNet/sing-box/releases/download/$_sbv/sing-box-$_sbvnum-android-$ARCH.tar.gz" ; do
     ui_print "  下载: $url"
     if dl_file "$url" "$MODPATH/bin/dl.bin"; then
       case "$url" in

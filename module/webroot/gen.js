@@ -238,10 +238,12 @@
     /* 入站 */
     var inbounds = [];
     if (engine === "tun") {
+      // 关 IPv6 时不要给 tun 分 IPv6 地址：内核 IPv6 被禁用后 add address 会失败
+      var tunAddrs = rt.ipv6 ? ["172.19.0.1/30", "fdfe:dcba:9876::1/126"] : ["172.19.0.1/30"];
       inbounds.push({
         type: "tun",
         tag: "tun-in",
-        address: ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
+        address: tunAddrs,
         mtu: 9000,
         auto_route: true,
         strict_route: false,

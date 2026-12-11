@@ -33,9 +33,15 @@
   function readFile(p) {
     return exec("cat '" + p + "' 2>/dev/null").then(function (r) { return r.code === 0 && r.out ? r.out : null; });
   }
+  // 写文件后回读字节数：libsu 那侧 shell 若把多行 heredoc 拆坏，这里能立刻发现
   function writeFile(p, content) {
     if (content.indexOf("\nSBEOF") >= 0) return Promise.resolve(false);
-    return exec("cat > '" + p + "' <<'SBEOF'\n" + content + "\nSBEOF").then(function (r) { return r.code === 0; });
+    var cmd = "cat > '" + p + "' <<'SBEOF'\n" + content + "\nSBEOF\nwc -c < '" + p + "'";
+    return exec(cmd).then(function (r) {
+      if (r.code !== 0) return false;
+      var n = parseInt(String(r.out || "").trim().split("\n").pop(), 10);
+      return n > 16;
+    });
   }
   function $(id) { return document.getElementById(id); }
   function toast(msg, ms) {
@@ -151,7 +157,6 @@
     $("dns-cn").value = S.routing.dns_cn;
     $("ipv6").checked = !!S.routing.ipv6;
     if ($("block-quic")) $("block-quic").checked = S.routing.block_quic !== false;
-    $("udp").checked = !!S.routing.udp;
     renderNodeFields();
   }
 
@@ -172,6 +177,7 @@
     S.routing.dns_cn = $("dns-cn").value.trim();
     S.routing.ipv6 = $("ipv6").checked;
     S.routing.block_quic = $("block-quic") ? $("block-quic").checked : true;
+    S.routing.udp = true;   // UDP 一律走代理（界面不再提供关闭项，关掉会让 QUIC/DNS 半残）
     S.routing.udp = $("udp").checked;
   }
 
@@ -194,6 +200,15 @@
     return writeFile(SETTINGS, JSON.stringify(S, null, 2))
       .then(function (ok) { if (!ok) throw new Error("写 settings.json 失败"); return writeFile(CONFIG, JSON.stringify(cfg, null, 2)); })
       .then(function (ok) { if (!ok) throw new Error("写 config.json 失败"); })
+      .then(function () {
+        // 回读校验：写进去的必须是能被 JSON.parse 的完整配置
+        return readFile(CONFIG).then(function (txt) {
+          if (!txt) throw new Error("config.json 回读为空（写入失败）");
+          var parsed = JSON.parse(txt);
+          if (!parsed.inbounds || !parsed.outbounds) throw new Error("config.json 结构不完整");
+          return true;
+        });
+      })
       .then(function () {
         if (!restart) return true;
         return exec("sh " + MOD + "/scripts/restart.sh").then(function (r) {
@@ -225,6 +240,21 @@
         (st.node ? " · " + st.node : "");
       hint("hint", st.err || "", st.err ? "bad" : "");
       return st;
+    });
+  }
+
+  /* ---------------- 规则库信息 ---------------- */
+  function refreshRulesInfo() {
+    var el = $("rules-info");
+    if (!el) return;
+    return exec("ls -l " + DATA + "/rules 2>/dev/null | tail -n +2").then(function (r) {
+      var lines = (r.out || "").trim().split("\n").filter(Boolean);
+      if (!lines.length) { el.textContent = "还没有规则文件（可点下面按钮下载）"; return; }
+      el.innerHTML = lines.map(function (ln) {
+        var p = ln.split(/\s+/);
+        var name = p[p.length - 1], size = p[4];
+        return esc(name) + " · " + (Math.round(size / 1024 * 10) / 10) + " KB";
+      }).join("<br>");
     });
   }
 
@@ -270,6 +300,7 @@
         b.classList.add("active");
         $("tab-" + b.dataset.tab).classList.add("active");
         if (b.dataset.tab === "status") refreshStatus();
+        if (b.dataset.tab === "route") refreshRulesInfo();
         if (b.dataset.tab === "apps") loadApps();
         if (b.dataset.tab === "log") showLog();
       };

@@ -97,3 +97,17 @@ node tools/validate.js            # 用真实 sing-box 二进制 check 生成的
 * [SagerNet/sing-box](https://github.com/SagerNet/sing-box) — 核心
 * [CHIZI-0618/box4magisk](https://github.com/CHIZI-0618/box4magisk)、[taamarin/box_for_magisk](https://github.com/taamarin/box_for_magisk) — tproxy/iptables 实战写法参考（fwmark 避让 netd、conntrack REPLY、QUIC 阻断）
 * [SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) — 管理器与 WebUI API
+
+## 自测（把鼠标点到会出问题的地方）
+
+```sh
+bash tools/test-all.sh        # 一条命令跑完下面四套
+```
+
+| 套件 | 干什么 | 现状 |
+|---|---|---|
+| `tools/validate.js` | 6 协议 × 3 引擎 × 2 传输层，用真 sing-box 二进制 `check` | 10/10 |
+| `tools/edge-cases.mjs` | 无 SNI / Reality / 排除 UID / 开 IPv6 / 域名型 DoH / TUN±IPv6 | 9/9 |
+| `tools/test-links.mjs` | 8 种分享链解析 → 生成配置 → `check` | 8/8 |
+| `tools/webui-test.mjs` | 假 DOM + 假 `ksu` 桥，真跑 app.js（导入→保存→生成→重启→状态） | 27/27 |
+| `tools/sim/` | 桩 iptables/ip/sing-box，沙箱里真跑 start/stop/status/action/watchdog/uninstall | 35/35 |

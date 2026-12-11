@@ -9,12 +9,11 @@ while :; do
     log "watchdog: sing-box 不在运行，回滚防火墙并恢复直连"
     fw_down
     iprule_down
-    ipv6_up
+    [ -f "$RUNDIR/ipv6_off" ] && { ipv6_up; rm -f "$RUNDIR/ipv6_off"; }
     rm -f "$PIDF"
     { echo "running=0"; echo "err=sing-box 异常退出（watchdog 已恢复直连）"; } > "$RUNDIR/state"
     rm -f "$RUNDIR/watchdog.pid"
     exit 0
   fi
-  _c=$(sget pid); [ -z "$_c" ] && continue
   rotate_log
 done

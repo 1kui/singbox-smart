@@ -4,6 +4,9 @@
 # 所有路径集中在这里，改一处即可
 # ============================================================
 
+# 模块脚本环境的 PATH 不一定含 /system/bin（KSU 只保证自己的 bin），显式补齐
+export PATH=/data/adb/ksu/bin:/system/bin:/system/xbin:/vendor/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH
+
 MODID=singbox-smart
 MODDIR=/data/adb/modules/$MODID
 DATA_DIR=/data/adb/$MODID
@@ -17,14 +20,8 @@ SERVICELOG=$LOGDIR/service.log
 PIDF=$RUNDIR/sing-box.pid
 LOCKD=/data/local/tmp/sbproxy.lock
 
-# 端口（与 settings.json 里 ports 保持一致；脚本侧用 sed 读取，避免依赖 jq）
-PORT_TPROXY=17890
-PORT_DNS=17891
+# 仅 test.sh 用到的 clash API 端口默认值（真正生效的值在 settings.json / config.json）
 PORT_API=17892
-MARK=0x2023
-TABLE=2022
-CHAIN=sbproxy
-
 mkdir -p "$RUNDIR" "$LOGDIR" 2>/dev/null
 
 # ---------- 工具 --------------------------------------------------

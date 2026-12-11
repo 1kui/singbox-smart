@@ -76,7 +76,7 @@
     n.alter_id = parseInt(j.aid, 10) || 0;
     n.security = j.scy || "auto";
     n.sni = j.sni || j.host || "";
-    n.insecure = truthy(j.allowInsecure) || truthy(j.verify_cert === false);
+    n.insecure = truthy(j.allowInsecure) || truthy(j.insecure) || j.verify_cert === false;
     var net = (j.net || "tcp").toLowerCase();
     if (net === "ws") { n.transport = "ws"; n.ws_path = j.path || "/"; n.ws_host = j.host || ""; }
     else if (net === "grpc") { n.transport = "grpc"; n.grpc_service = j.path || ""; }
