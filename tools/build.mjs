@@ -1,7 +1,7 @@
 // 构建：补依赖 → 打 zip → 校验
 // 用法：node tools/build.mjs [--arch=arm64] [--no-download]
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, readFileSync, writeFileSync, statSync, copyFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, readFileSync, writeFileSync, statSync, copyFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeZip, verifyZip } from "./zip.mjs";
@@ -18,6 +18,15 @@ const ABITAG = ARCH === "arm64" ? "android-arm64" : "android-arm";
 
 function log(...a) { console.log("[build]", ...a); }
 
+function findFile(dir, name) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) { const r = findFile(p, name); if (r) return r; }
+    else if (e.name === name && statSync(p).size > 5_000_000) return p;
+  }
+  return null;
+}
+
 /* ---------- 1. sing-box 二进制 ---------- */
 function ensureBinary() {
   const out = join(MOD, "bin", "sing-box");
@@ -31,10 +40,14 @@ function ensureBinary() {
   const url = `https://github.com/SagerNet/sing-box/releases/download/${SB_VER}/sing-box-${SB_VER.replace(/^v/, "")}-${ABITAG}.tar.gz`;
   log("下载", url);
   execFileSync("curl", ["-fsSL", "--retry", "3", "--max-time", "600", "-o", tar, url], { stdio: "inherit" });
+  log("包大小:", statSync(tar).size, "B");
   log("解包");
   execFileSync("tar", ["-xzf", tar, "-C", WORK], { stdio: "inherit" });
-  const dir = join(WORK, `sing-box-${SB_VER.replace(/^v/, "")}-${ABITAG}`);
-  copyFileSync(join(dir, "sing-box"), out);
+  log("解包后 .work:", readdirSync(WORK).join(" | "));
+  const found = findFile(WORK, "sing-box");
+  if (!found) throw new Error("解包后找不到 sing-box 二进制，.work 内容: " + readdirSync(WORK).join(", "));
+  log("使用:", found);
+  copyFileSync(found, out);
   execFileSync("chmod", ["0755", out]);
   log("二进制就绪:", (statSync(out).size / 1048576).toFixed(1) + "MB");
 }

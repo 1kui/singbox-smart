@@ -30,18 +30,7 @@ jobs:
       - name: 校验产物
         run: |
           ls -lh dist/
-          node -e '
-            const {verifyZip}=await import("./tools/zip.mjs");
-            const fs=await import("node:fs");
-            const f=fs.readdirSync("dist").find(n=>n.endsWith(".zip"));
-            const e=verifyZip("dist/"+f);
-            console.log("entries:",e.length);
-            const files=e.map(x=>x.name);
-            for (const need of ["module.prop","customize.sh","service.sh","webroot/index.html","bin/sing-box"]) {
-              if(!files.includes(need)) { console.error("缺少",need); process.exit(1); }
-            }
-            console.log("OK");
-          ' --input-type=module
+          node tools/verify-dist.mjs
 
       - uses: actions/upload-artifact@v4
         with:
