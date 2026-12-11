@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "autostart": true,
+  "engine": {
+    "mode": "auto",
+    "resolved": "tproxy",
+    "tproxy_port": 17890,
+    "dns_port": 17891,
+    "api_port": 17892,
+    "log_level": "info",
+    "stack": "gvisor"
+  },
+  "node": {
+    "type": "vless",
+    "tag": "proxy",
+    "server": "",
+    "server_port": 443,
+    "uuid": "",
+    "password": "",
+    "method": "2022-blake3-aes-128-gcm",
+    "flow": "",
+    "alter_id": 0,
+    "security": "auto",
+    "sni": "",
+    "insecure": false,
+    "utls": true,
+    "fingerprint": "chrome",
+    "reality": false,
+    "reality_public_key": "",
+    "reality_short_id": "",
+    "transport": "tcp",
+    "ws_path": "/",
+    "ws_host": "",
+    "grpc_service": "",
+    "obfs": "",
+    "obfs_password": ""
+  },
+  "routing": {
+    "mode": "split",
+    "dns_remote": "https://1.1.1.1/dns-query",
+    "dns_cn": "223.5.5.5",
+    "ipv6": false,
+    "udp": true,
+    "block_quic": true,
+    "exclude_uids": [],
+    "exclude_ips": []
+  }
+}

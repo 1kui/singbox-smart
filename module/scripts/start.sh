@@ -1,0 +1,75 @@
+#!/system/bin/sh
+# 启动 sing-box + 接管流量
+. /data/adb/modules/singbox-smart/scripts/common.sh
+. /data/adb/modules/singbox-smart/scripts/routing.sh
+
+STATE=$RUNDIR/state
+fail() {
+  log "start 失败: $*"
+  fw_down 2>/dev/null
+  ipv6_up 2>/dev/null
+  { echo "running=0"; echo "engine=$1"; echo "err=$2"; echo "kernel=$(uname -r)"; echo "version=$($BIN version 2>/dev/null | head -1)"; } > "$STATE"
+  echo "ERR: $2"
+  drop_lock
+  exit 1
+}
+
+take_lock || { echo "另一个操作正在进行"; exit 0; }
+
+if sb_running; then
+  log "已在运行 (pid $(sb_pid))，跳过"
+  echo "OK: already running"
+  drop_lock; exit 0
+fi
+
+[ -x "$BIN" ] || fail "-" "sing-box 二进制不存在或不可执行: $BIN"
+[ -f "$CONF" ] || fail "-" "缺少配置文件 $CONF（请先在 Nova 模块里打开 WebUI 保存一次）"
+
+# 配置语法/语义校验
+if ! "$BIN" check -c "$CONF" > "$RUNDIR/check.log" 2>&1; then
+  log "$(cat "$RUNDIR/check.log")"
+  fail "-" "配置校验失败: $(tail -1 "$RUNDIR/check.log")"
+fi
+
+# 配置里的入站类型决定引擎
+ENGINE=tproxy
+grep -q '"type"[[:space:]]*:[[:space:]]*"tun"' "$CONF" && ENGINE=tun
+
+rotate_log
+log "=== start engine=$ENGINE ==="
+
+if [ "$ENGINE" = tproxy ]; then
+  has_tproxy || fail tproxy "本机 iptables 不支持 TPROXY，请改用 TUN 模式（WebUI→状态→工作模式）"
+  _tp=$(tproxy_port)
+  iprule_up
+  fw_up "$_tp" || { fw_down; fail tproxy "iptables 规则设置失败"; }
+else
+  tun_node_ok || fail tun "找不到 /dev/tun，无法使用 TUN 模式"
+fi
+
+# IPv6 策略：关闭时整栈禁用（比只挡 53 端口干净）
+if [ "$(jget "$SETTINGS" ipv6)" = "false" ]; then ipv6_down; IPV6_OFF=1; fi
+
+# 启动 sing-box（root 运行；日志走配置文件 output）
+nohup "$BIN" run -c "$CONF" >/dev/null 2>>"$LOGDIR/stderr.log" &
+PID=$!
+echo "$PID" > "$PIDF"
+sleep 2
+if ! kill -0 "$PID" 2>/dev/null; then
+  _e=$(tail -3 "$LOGDIR/stderr.log" 2>/dev/null | tr '\n' ' ')
+  fail "$ENGINE" "sing-box 启动即退出: $_e"
+fi
+[ "$IPV6_OFF" = 1 ] && log "IPv6 已禁用"
+
+{
+  echo "running=1"
+  echo "pid=$PID"
+  echo "engine=$ENGINE"
+  echo "since=$(date '+%m-%d %H:%M')"
+  echo "kernel=$(uname -r)"
+  echo "version=$("$BIN" version 2>/dev/null | head -1 | sed 's/sing-box version //')"
+} > "$STATE"
+log "启动成功 pid=$PID engine=$ENGINE"
+echo "OK: started pid=$PID engine=$ENGINE"
+drop_lock
+exit 0

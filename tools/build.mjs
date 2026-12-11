@@ -1,0 +1,133 @@
+// 构建：补依赖 → 打 zip → 校验
+// 用法：node tools/build.mjs [--arch=arm64] [--no-download]
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync, readFileSync, writeFileSync, statSync, copyFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { makeZip, verifyZip } from "./zip.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const MOD = join(ROOT, "module");
+const DIST = join(ROOT, "dist");
+const WORK = join(ROOT, ".work");
+
+const SB_VER = process.env.SB_VER || "v1.14.9";
+const ARCH = (process.argv.find((a) => a.startsWith("--arch=")) || "--arch=arm64").split("=")[1];
+const NO_DL = process.argv.includes("--no-download");
+const ABITAG = ARCH === "arm64" ? "android-arm64" : "android-arm";
+
+function log(...a) { console.log("[build]", ...a); }
+
+/* ---------- 1. sing-box 二进制 ---------- */
+function ensureBinary() {
+  const out = join(MOD, "bin", "sing-box");
+  if (existsSync(out) && statSync(out).size > 5_000_000) {
+    log("二进制已存在:", out, (statSync(out).size / 1048576).toFixed(1) + "MB");
+    return;
+  }
+  if (NO_DL) throw new Error("缺少 module/bin/sing-box 且指定了 --no-download");
+  mkdirSync(WORK, { recursive: true });
+  const tar = join(WORK, `sing-box-${ARCH}.tar.gz`);
+  const url = `https://github.com/SagerNet/sing-box/releases/download/${SB_VER}/sing-box-${SB_VER.replace(/^v/, "")}-${ABITAG}.tar.gz`;
+  log("下载", url);
+  execFileSync("curl", ["-fsSL", "--retry", "3", "--max-time", "600", "-o", tar, url], { stdio: "inherit" });
+  log("解包");
+  execFileSync("tar", ["-xzf", tar, "-C", WORK], { stdio: "inherit" });
+  const dir = join(WORK, `sing-box-${SB_VER.replace(/^v/, "")}-${ABITAG}`);
+  copyFileSync(join(dir, "sing-box"), out);
+  execFileSync("chmod", ["0755", out]);
+  log("二进制就绪:", (statSync(out).size / 1048576).toFixed(1) + "MB");
+}
+
+/* ---------- 1b. 规则库 ---------- */
+function ensureRules() {
+  const dir = join(MOD, "rules");
+  mkdirSync(dir, { recursive: true });
+  const need = [["sing-geosite", "geosite-cn"], ["sing-geoip", "geoip-cn"]];
+  for (const [repo, name] of need) {
+    const out = join(dir, name + ".srs");
+    if (existsSync(out) && statSync(out).size > 1000) { log("规则已存在:", name, statSync(out).size + "B"); continue; }
+    if (NO_DL) throw new Error("缺少规则 " + name + " 且指定了 --no-download");
+    const url = `https://raw.githubusercontent.com/SagerNet/${repo}/rule-set/${name}.srs`;
+    log("下载规则", url);
+    execFileSync("curl", ["-fsSL", "--retry", "3", "--max-time", "120", "-o", out, url], { stdio: "inherit" });
+    const head = readFileSync(out).slice(0, 3).toString("latin1");
+    if (head !== "SRS") throw new Error(name + ".srs 魔数不对: " + head);
+  }
+}
+
+/* ---------- 2. 文件名/权限整理 ---------- */
+function normalize() {
+  const needX = ["customize.sh", "uninstall.sh", "service.sh", "post-fs-data.sh", "action.sh", "bin/sing-box"];
+  for (const f of needX) {
+    const p = join(MOD, f);
+    if (existsSync(p)) execFileSync("chmod", ["0755", p]);
+  }
+  for (const f of ["scripts"]) {
+    const d = join(MOD, f);
+    if (existsSync(d)) {
+      execFileSync("sh", ["-c", `chmod 0755 ${JSON.stringify(d)}/*.sh 2>/dev/null || true`]);
+    }
+  }
+  // updateJson 留空则删掉，避免管理器去拉空地址
+  const mp = join(MOD, "module.prop");
+  let txt = readFileSync(mp, "utf8");
+  txt = txt.split("\n").filter((l) => !/^updateJson=\s*$/.test(l)).join("\n");
+  writeFileSync(mp, txt.endsWith("\n") ? txt : txt + "\n");
+}
+
+/* ---------- 3. 语法自检 ---------- */
+function selfCheck() {
+  const mustHave = [
+    "module.prop", "customize.sh", "service.sh", "post-fs-data.sh", "action.sh", "uninstall.sh",
+    "bin/sing-box", "scripts/common.sh", "scripts/routing.sh", "scripts/start.sh", "scripts/stop.sh",
+    "scripts/status.sh", "scripts/restart.sh", "scripts/probe.sh", "scripts/test.sh", "scripts/update-rules.sh",
+    "webroot/index.html", "webroot/app.js", "webroot/gen.js", "webroot/style.css",
+    "config/settings.json", "rules/geosite-cn.srs", "rules/geoip-cn.srs"
+  ];
+  const missing = mustHave.filter((f) => !existsSync(join(MOD, f)));
+  if (missing.length) throw new Error("缺少文件: " + missing.join(", "));
+  // shell 语法
+  for (const f of ["customize.sh", "service.sh", "post-fs-data.sh", "action.sh", "uninstall.sh"]) {
+    execFileSync("sh", ["-n", join(MOD, f)]);
+  }
+  for (const f of ["common.sh", "routing.sh", "start.sh", "stop.sh", "status.sh", "restart.sh", "probe.sh", "test.sh", "update-rules.sh"]) {
+    execFileSync("sh", ["-n", join(MOD, "scripts", f)]);
+  }
+  // json 语法
+  JSON.parse(readFileSync(join(MOD, "config/settings.json"), "utf8"));
+  // module.prop 基本字段
+  const prop = readFileSync(join(MOD, "module.prop"), "utf8");
+  for (const k of ["id=", "name=", "version=", "versionCode=", "author=", "description="]) {
+    if (!prop.includes(k)) throw new Error("module.prop 缺少 " + k);
+  }
+  const id = /^id=(.*)$/m.exec(prop)[1].trim();
+  if (!/^[a-zA-Z][a-zA-Z0-9._-]+$/.test(id)) throw new Error("module.prop id 非法: " + id);
+  log("自检通过，id =", id);
+  return id;
+}
+
+/* ---------- 4. 打包 ---------- */
+function pack(id) {
+  const prop = readFileSync(join(MOD, "module.prop"), "utf8");
+  const ver = /^version=(.*)$/m.exec(prop)[1].trim();
+  mkdirSync(DIST, { recursive: true });
+  const out = join(DIST, `${id}-${ver}.zip`);
+  if (existsSync(out)) rmSync(out);
+  const r = makeZip(MOD, out, {
+    skip: (p) => p.startsWith("bin/sing-box-arm") || p.endsWith(".DS_Store") || p.startsWith("bin/dl.bin")
+  });
+  const entries = verifyZip(out);
+  log(`打包完成: ${out}  文件数=${r.count}  体积=${(r.size / 1048576).toFixed(2)}MB`);
+  const big = entries.filter((e) => e.usize > 1_000_000);
+  for (const b of big) log("  大文件:", b.name, (b.usize / 1048576).toFixed(1) + "MB");
+  return out;
+}
+
+ensureBinary();
+ensureRules();
+normalize();
+const id = selfCheck();
+const zip = pack(id);
+writeFileSync(join(DIST, "LATEST.txt"), zip.split("/").pop() + "\n");
+log("OK");

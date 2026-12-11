@@ -1,0 +1,376 @@
+/* ============================================================
+ * app.js —— WebUI 逻辑（SukiSU Nova / KernelSU WebUI）
+ * 依赖 gen.js 提供的 SBGen
+ * ============================================================ */
+(function () {
+  "use strict";
+  var G = window.SBGen;
+  var DATA = G.DATA_DIR, MOD = G.MOD_DIR;
+  var SETTINGS = DATA + "/settings.json";
+  var CONFIG = DATA + "/config.json";
+  var S = null;            // 当前 settings
+  var appsLoaded = false;
+
+  /* ---------------- 桥接 ---------------- */
+  var _cbSeq = 0;
+  // Nova 的 ksu.exec 回调参数是"全局函数名字符串"，必须建全局函数再传名字
+  function exec(cmd) {
+    return new Promise(function (res) {
+      if (typeof ksu === "undefined" || !ksu.exec) return res({ code: 1, out: "", err: "ksu bridge 不可用（请在 Nova 里打开本模块的 WebUI）" });
+      var name = "__sbcb" + (++_cbSeq);
+      window[name] = function (code, out, err) {
+        try { delete window[name]; } catch (e) { }
+        res({ code: code, out: out || "", err: err || "" });
+      };
+      try {
+        ksu.exec(cmd, name);
+      } catch (e) {
+        try { delete window[name]; } catch (e2) { }
+        res({ code: 1, out: "", err: String(e) });
+      }
+    });
+  }
+  function readFile(p) {
+    return exec("cat '" + p + "' 2>/dev/null").then(function (r) { return r.code === 0 && r.out ? r.out : null; });
+  }
+  function writeFile(p, content) {
+    if (content.indexOf("\nSBEOF") >= 0) return Promise.resolve(false);
+    return exec("cat > '" + p + "' <<'SBEOF'\n" + content + "\nSBEOF").then(function (r) { return r.code === 0; });
+  }
+  function $(id) { return document.getElementById(id); }
+  function toast(msg, ms) {
+    var t = $("toast");
+    t.textContent = msg; t.classList.add("show");
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove("show"); }, ms || 2200);
+  }
+  function hint(el, msg, cls) {
+    var n = typeof el === "string" ? $(el) : el;
+    if (!n) return;
+    n.textContent = msg || "";
+    n.className = "hint" + (cls ? " " + cls : "");
+  }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]; }); }
+
+  /* ---------------- 节点字段定义 ---------------- */
+  var FIELDS = {
+    vless: [
+      { k: "server", l: "服务器" }, { k: "server_port", l: "端口", t: "number" },
+      { k: "uuid", l: "UUID" },
+      { k: "flow", l: "Flow", t: "select", o: ["", "xtls-rprx-vision"] },
+      { k: "sni", l: "SNI" },
+      { k: "reality", l: "Reality", t: "bool" },
+      { k: "reality_public_key", l: "Reality 公钥", show: function (s) { return s.reality; } },
+      { k: "reality_short_id", l: "Reality shortId", show: function (s) { return s.reality; } },
+      { k: "fingerprint", l: "uTLS 指纹", t: "select", o: ["chrome", "firefox", "safari", "ios", "edge", "random"] },
+      { k: "transport", l: "传输层", t: "select", o: ["tcp", "ws", "grpc"] },
+      { k: "ws_path", l: "WS 路径", show: function (s) { return s.transport === "ws"; } },
+      { k: "ws_host", l: "WS Host", show: function (s) { return s.transport === "ws"; } },
+      { k: "grpc_service", l: "gRPC 服务名", show: function (s) { return s.transport === "grpc"; } },
+      { k: "insecure", l: "跳过证书校验", t: "bool" }
+    ],
+    vmess: [
+      { k: "server", l: "服务器" }, { k: "server_port", l: "端口", t: "number" },
+      { k: "uuid", l: "UUID" },
+      { k: "alter_id", l: "alterId", t: "number" },
+      { k: "security", l: "加密", t: "select", o: ["auto", "aes-128-gcm", "chacha20-poly1305", "none"] },
+      { k: "sni", l: "SNI" },
+      { k: "transport", l: "传输层", t: "select", o: ["tcp", "ws", "grpc"] },
+      { k: "ws_path", l: "WS 路径", show: function (s) { return s.transport === "ws"; } },
+      { k: "ws_host", l: "WS Host", show: function (s) { return s.transport === "ws"; } },
+      { k: "grpc_service", l: "gRPC 服务名", show: function (s) { return s.transport === "grpc"; } },
+      { k: "insecure", l: "跳过证书校验", t: "bool" }
+    ],
+    ss: [
+      { k: "server", l: "服务器" }, { k: "server_port", l: "端口", t: "number" },
+      { k: "method", l: "加密方式", t: "select", o: ["2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305", "aes-256-gcm", "aes-128-gcm", "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305"] },
+      { k: "password", l: "密码", t: "password" }
+    ],
+    trojan: [
+      { k: "server", l: "服务器" }, { k: "server_port", l: "端口", t: "number" },
+      { k: "password", l: "密码", t: "password" }, { k: "sni", l: "SNI" },
+      { k: "transport", l: "传输层", t: "select", o: ["tcp", "ws", "grpc"] },
+      { k: "ws_path", l: "WS 路径", show: function (s) { return s.transport === "ws"; } },
+      { k: "ws_host", l: "WS Host", show: function (s) { return s.transport === "ws"; } },
+      { k: "insecure", l: "跳过证书校验", t: "bool" }
+    ],
+    hysteria2: [
+      { k: "server", l: "服务器" }, { k: "server_port", l: "端口", t: "number" },
+      { k: "password", l: "密码", t: "password" }, { k: "sni", l: "SNI" },
+      { k: "insecure", l: "跳过证书校验", t: "bool" },
+      { k: "obfs", l: "混淆", t: "select", o: ["", "salamander"] },
+      { k: "obfs_password", l: "混淆密码", t: "password", show: function (s) { return !!s.obfs; } }
+    ],
+    tuic: [
+      { k: "server", l: "服务器" }, { k: "server_port", l: "端口", t: "number" },
+      { k: "uuid", l: "UUID" }, { k: "password", l: "密码", t: "password" },
+      { k: "sni", l: "SNI" }, { k: "insecure", l: "跳过证书校验", t: "bool" }
+    ]
+  };
+
+  function renderNodeFields() {
+    var box = $("node-fields");
+    var type = $("node-type").value;
+    var node = S.node;
+    var html = "";
+    FIELDS[type].forEach(function (f) {
+      if (f.show && !f.show(node)) return;
+      var v = node[f.k];
+      html += '<div class="row between"><div class="label">' + esc(f.l) + "</div>";
+      if (f.t === "bool") {
+        html += '<label class="switch"><input type="checkbox" data-k="' + f.k + '"' + (v ? " checked" : "") + '><span></span></label>';
+      } else if (f.t === "select") {
+        html += '<select data-k="' + f.k + '">' + f.o.map(function (o) {
+          return '<option value="' + esc(o) + '"' + (String(v) === o ? " selected" : "") + ">" + (o || "（无）") + "</option>";
+        }).join("") + "</select>";
+      } else {
+        html += '<input data-k="' + f.k + '" type="' + (f.t === "number" ? "number" : f.t === "password" ? "password" : "text") +
+          '" value="' + esc(v == null ? "" : v) + '" autocomplete="off">';
+      }
+      html += "</div>";
+    });
+    box.innerHTML = html;
+    // 实时同步到 S.node，供 show() 判断
+    Array.prototype.forEach.call(box.querySelectorAll("[data-k]"), function (el) {
+      var ev = el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input";
+      el.addEventListener(ev, function () {
+        var k = el.getAttribute("data-k");
+        node[k] = el.type === "checkbox" ? el.checked
+          : el.type === "number" ? (parseInt(el.value, 10) || 0) : el.value;
+        if (["reality", "transport", "obfs"].indexOf(k) >= 0) renderNodeFields();
+      });
+    });
+  }
+
+  /* ---------------- 加载 ---------------- */
+  function applyToUi() {
+    $("autostart").checked = !!S.autostart;
+    $("engine-mode").value = S.engine.mode;
+    $("node-type").value = S.node.type;
+    $("route-mode").value = S.routing.mode;
+    $("dns-remote").value = S.routing.dns_remote;
+    $("dns-cn").value = S.routing.dns_cn;
+    $("ipv6").checked = !!S.routing.ipv6;
+    if ($("block-quic")) $("block-quic").checked = S.routing.block_quic !== false;
+    $("udp").checked = !!S.routing.udp;
+    renderNodeFields();
+  }
+
+  function load() {
+    return readFile(SETTINGS).then(function (txt) {
+      var parsed = null;
+      if (txt) { try { parsed = JSON.parse(txt); } catch (e) { toast("settings.json 解析失败，已用默认值"); } }
+      S = G.normalize(parsed || {});
+      applyToUi();
+      return S;
+    });
+  }
+
+  /* ---------------- 保存 / 应用 ---------------- */
+  function collectRoute() {
+    S.routing.mode = $("route-mode").value;
+    S.routing.dns_remote = $("dns-remote").value.trim();
+    S.routing.dns_cn = $("dns-cn").value.trim();
+    S.routing.ipv6 = $("ipv6").checked;
+    S.routing.block_quic = $("block-quic") ? $("block-quic").checked : true;
+    S.routing.udp = $("udp").checked;
+  }
+
+  function probeEngine() {
+    if (S.engine.mode !== "auto") return Promise.resolve();
+    return exec("sh " + MOD + "/scripts/probe.sh").then(function (r) {
+      var rec = "";
+      (r.out || "").split("\n").forEach(function (ln) {
+        var m = /^recommend=(.*)$/.exec(ln.trim());
+        if (m) rec = m[1].trim();
+      });
+      if (rec === "tproxy" || rec === "tun") S.engine.resolved = rec;
+    });
+  }
+
+  function apply(restart) {
+    return probeEngine().then(function () {
+      var cfg;
+      try { cfg = G.buildConfig(S); } catch (e) { toast("配置生成失败: " + e.message); return false; }
+    return writeFile(SETTINGS, JSON.stringify(S, null, 2))
+      .then(function (ok) { if (!ok) throw new Error("写 settings.json 失败"); return writeFile(CONFIG, JSON.stringify(cfg, null, 2)); })
+      .then(function (ok) { if (!ok) throw new Error("写 config.json 失败"); })
+      .then(function () {
+        if (!restart) return true;
+        return exec("sh " + MOD + "/scripts/restart.sh").then(function (r) {
+          if (r.code !== 0) { toast("重启失败: " + (r.err || r.out).slice(0, 120)); return false; }
+          toast("已应用并重启");
+          return refreshStatus();
+        });
+      })
+        .catch(function (e) { toast(String(e.message || e)); return false; });
+    });
+  }
+
+  /* ---------------- 状态 ---------------- */
+  function refreshStatus() {
+    return exec("sh " + MOD + "/scripts/status.sh").then(function (r) {
+      var st = {};
+      (r.out || "").split("\n").forEach(function (ln) {
+        var i = ln.indexOf("=");
+        if (i > 0) st[ln.slice(0, i)] = ln.slice(i + 1);
+      });
+      var on = st.running === "1";
+      $("state").textContent = on ? "运行中" : "已停止";
+      $("dot").className = "dot" + (on ? " on" : "");
+      $("pid").textContent = st.pid || "-";
+      $("mode").textContent = st.engine === "tun" ? "TUN" : (st.engine === "tproxy" ? "TPROXY" : (st.engine || "-"));
+      $("kver").textContent = st.kernel || "-";
+      $("sbver").textContent = st.version || "-";
+      $("sub").textContent = (on ? "运行中 · " : "已停止 · ") + (st.engine || "") +
+        (st.node ? " · " + st.node : "");
+      hint("hint", st.err || "", st.err ? "bad" : "");
+      return st;
+    });
+  }
+
+  /* ---------------- 应用列表 ---------------- */
+  function loadApps(force) {
+    if (appsLoaded && !force) return Promise.resolve();
+    var list;
+    try {
+      if (ksu && typeof ksu.pm === "function") list = JSON.parse(ksu.pm().listPackages("user"));
+      else list = JSON.parse(ksu.listPackages("user"));
+    } catch (e) { $("app-list").innerHTML = '<div class="hint bad">读取应用列表失败: ' + esc(e.message) + "</div>"; return Promise.resolve(); }
+    var info = [];
+    try {
+      var raw = (ksu && typeof ksu.pm === "function") ? ksu.pm().getPackagesInfo(JSON.stringify(list)) : ksu.getPackagesInfo(JSON.stringify(list));
+      info = JSON.parse(raw).filter(function (a) { return a && a.uid; });
+    } catch (e) { /* 退回仅包名 */ }
+    if (!info.length) info = list.map(function (p) { return { packageName: p, appLabel: p, uid: null }; });
+    info.sort(function (a, b) { return String(a.appLabel).localeCompare(String(b.appLabel), "zh"); });
+    var ex = S.routing.exclude_uids || [];
+    $("app-list").innerHTML = info.map(function (a) {
+      var uid = a.uid == null ? "" : String(a.uid);
+      var checked = uid && ex.indexOf(uid) >= 0 ? " checked" : "";
+      return '<label class="approw"><input type="checkbox" data-uid="' + esc(uid) + '"' + checked + '>' +
+        '<span class="nm">' + esc(a.appLabel) + '<br><span class="pk">' + esc(a.packageName) + (uid ? " · uid " + uid : "") + "</span></span></label>";
+    }).join("");
+    appsLoaded = true;
+  }
+
+  /* ---------------- 日志 ---------------- */
+  function showLog(which) {
+    var f = which === "svc" ? DATA + "/logs/service.log" : DATA + "/logs/sing-box.log";
+    return exec("tail -n 200 '" + f + "' 2>/dev/null; echo; ls -l '" + f + "' 2>/dev/null").then(function (r) {
+      $("log").textContent = r.out || "(空)";
+    });
+  }
+
+  /* ---------------- 事件绑定 ---------------- */
+  function bind() {
+    Array.prototype.forEach.call(document.querySelectorAll("nav .nav"), function (b) {
+      b.onclick = function () {
+        Array.prototype.forEach.call(document.querySelectorAll("nav .nav"), function (x) { x.classList.remove("active"); });
+        Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (x) { x.classList.remove("active"); });
+        b.classList.add("active");
+        $("tab-" + b.dataset.tab).classList.add("active");
+        if (b.dataset.tab === "status") refreshStatus();
+        if (b.dataset.tab === "apps") loadApps();
+        if (b.dataset.tab === "log") showLog();
+      };
+    });
+
+    $("btn-start").onclick = function () {
+      toast("启动中…");
+      exec("sh " + MOD + "/scripts/start.sh").then(function (r) {
+        toast(r.code === 0 ? "已启动" : "启动失败: " + (r.err || r.out).slice(0, 140));
+        refreshStatus();
+      });
+    };
+    $("btn-stop").onclick = function () {
+      exec("sh " + MOD + "/scripts/stop.sh").then(function () { toast("已停止"); refreshStatus(); });
+    };
+    $("btn-restart").onclick = function () {
+      toast("重启中…");
+      exec("sh " + MOD + "/scripts/restart.sh").then(function (r) {
+        toast(r.code === 0 ? "已重启" : "失败: " + (r.err || r.out).slice(0, 140));
+        refreshStatus();
+      });
+    };
+    $("autostart").onchange = function () {
+      S.autostart = $("autostart").checked;
+      writeFile(SETTINGS, JSON.stringify(S, null, 2)).then(function () { toast("已保存"); });
+    };
+    $("btn-save-engine").onclick = function () {
+      S.engine.mode = $("engine-mode").value;
+      apply(true);
+    };
+    $("btn-import").onclick = function () {
+      var txt = $("link-input").value.trim();
+      try {
+        var n = window.SBLink.parse(txt);
+        n.tag = "proxy";
+        S.node = n;
+        $("node-type").value = n.type;
+        renderNodeFields();
+        hint("import-hint", "已解析 " + n.type + " · " + n.server + ":" + n.server_port + (n.reality ? "（Reality）" : "") + "，检查后点保存", "ok");
+      } catch (e) {
+        hint("import-hint", "解析失败: " + (e.message || e), "bad");
+      }
+    };
+    $("node-type").onchange = function () {
+      S.node.type = $("node-type").value;
+      renderNodeFields();
+    };
+    $("btn-save-node").onclick = function () {
+      var cfg;
+      try { cfg = G.buildConfig(S); } catch (e) { hint("node-hint", "配置不完整: " + e.message, "bad"); return; }
+      var server = S.node.server;
+      if (!server) { hint("node-hint", "服务器地址不能为空", "bad"); return; }
+      hint("node-hint", "保存中…");
+      apply(true).then(function () { hint("node-hint", "已保存", "ok"); });
+    };
+    $("btn-test").onclick = function () {
+      hint("node-hint", "测试中…");
+      exec("sh " + MOD + "/scripts/test.sh").then(function (r) {
+        hint("node-hint", (r.out || r.err || "无输出").trim(), r.code === 0 ? "ok" : "bad");
+      });
+    };
+    $("btn-save-route").onclick = function () {
+      collectRoute();
+      apply(true).then(function () { hint("route-hint", "已应用", "ok"); });
+    };
+    $("btn-update-rules").onclick = function () {
+      toast("更新中…");
+      exec("sh " + MOD + "/scripts/update-rules.sh").then(function (r) {
+        toast(r.code === 0 ? "规则已更新" : "更新失败: " + (r.err || r.out).slice(0, 140));
+      });
+    };
+    $("btn-save-apps").onclick = function () {
+      var uids = [];
+      Array.prototype.forEach.call(document.querySelectorAll("#app-list input[data-uid]"), function (el) {
+        if (el.checked && el.dataset.uid) uids.push(parseInt(el.dataset.uid, 10));
+      });
+      S.routing.exclude_uids = uids;
+      apply(true).then(function () { toast("已应用（排除 " + uids.length + " 个应用）"); });
+    };
+    $("btn-refresh-log").onclick = function () { showLog(); };
+    $("btn-svc-log").onclick = function () { showLog("svc"); };
+    $("btn-clear-log").onclick = function () {
+      exec(": > '" + DATA + "/logs/sing-box.log'").then(function () { showLog(); });
+    };
+    $("app-search").oninput = function () {
+      var q = this.value.toLowerCase();
+      Array.prototype.forEach.call(document.querySelectorAll("#app-list .approw"), function (row) {
+        row.style.display = row.textContent.toLowerCase().indexOf(q) >= 0 ? "" : "none";
+      });
+    };
+  }
+
+  /* ---------------- 启动 ---------------- */
+  document.addEventListener("DOMContentLoaded", function () {
+    bind();
+    load().then(function () {
+      refreshStatus();
+      if (typeof ksu !== "undefined" && ksu.fullScreen) { try { ksu.fullScreen(true); } catch (e) { } }
+      setInterval(function () {
+        if ($("tab-status").classList.contains("active")) refreshStatus();
+      }, 5000);
+    });
+  });
+})();
