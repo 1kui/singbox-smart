@@ -6,6 +6,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+permissions:
+  contents: write   # 发 Release 需要
+
 jobs:
   build:
     runs-on: ubuntu-latest
