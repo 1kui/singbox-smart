@@ -62,3 +62,9 @@ code{background:#0b0d11;padding:1px 5px;border-radius:5px;font-size:12px}
 textarea{width:100%;background:var(--card2);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:9px;font-size:12px;font-family:ui-monospace,Menlo,monospace;resize:vertical;margin-top:8px}
 
 .appsel{flex:0 0 auto;max-width:none;min-width:88px;padding:5px 8px;font-size:12px}
+
+.busybar{height:3px;background:transparent;border-radius:2px;overflow:hidden;margin-top:10px;opacity:0;transition:opacity .2s}
+.busybar.on{opacity:1;background:rgba(79,140,255,.2)}
+.busybar.on i{display:block;height:100%;width:40%;background:var(--acc);animation:busyslide 1s ease-in-out infinite}
+@keyframes busyslide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+button[disabled]{opacity:.6}

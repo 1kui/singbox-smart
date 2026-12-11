@@ -56,6 +56,19 @@
     n.textContent = msg || "";
     n.className = "hint" + (cls ? " " + cls : "");
   }
+  // 忙碌态：按钮禁用+改文案+进度条，避免“点了没反应”的错觉
+  function busy(btn, label, barId) {
+    var el = typeof btn === "string" ? $(btn) : btn;
+    var old = el ? el.textContent : "";
+    if (el) { el.disabled = true; el.textContent = label; }
+    var bar = barId ? $(barId) : null;
+    if (bar) bar.classList.add("on");
+    return function () {
+      if (el) { el.disabled = false; el.textContent = old; }
+      if (bar) bar.classList.remove("on");
+    };
+  }
+
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]; }); }
 
   /* ---------------- 节点字段定义 ---------------- */
@@ -193,12 +206,11 @@
     S.routing.mode = $("route-mode").value;
     S.routing.dns_remote = $("dns-remote").value.trim();
     S.routing.dns_cn = $("dns-cn").value.trim();
-    S.routing.ipv6 = $("ipv6").checked;
+    S.routing.ipv6 = $("ipv6") ? $("ipv6").checked : false;
     S.routing.block_quic = $("block-quic") ? $("block-quic").checked : true;
     S.routing.udp = true;   // UDP 一律走代理（界面不再提供关闭项，关掉会让 QUIC/DNS 半残）
     S.routing.force_proxy = toList($("force-proxy"));
     S.routing.force_direct = toList($("force-direct"));
-    S.routing.udp = $("udp").checked;
   }
 
   function probeEngine() {
@@ -330,12 +342,22 @@
   }
 
   /* ---------------- 日志 ---------------- */
+  var logTimer = null, logPaused = false;
   function showLog(which) {
     var f = which === "svc" ? DATA + "/logs/service.log" : DATA + "/logs/sing-box.log";
-    return exec("tail -n 200 '" + f + "' 2>/dev/null; echo; ls -l '" + f + "' 2>/dev/null").then(function (r) {
-      $("log").textContent = r.out || "(空)";
+    var pre = $("log");
+    var atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 40;
+    return exec("tail -n 200 '" + f + "' 2>/dev/null").then(function (r) {
+      pre.textContent = r.out || "(空)";
+      if (atBottom) pre.scrollTop = pre.scrollHeight;   // 粘在底部才自动跟随
     });
   }
+  function startLogLive() {
+    stopLogLive();
+    showLog();
+    logTimer = setInterval(function () { if (!logPaused) showLog(); }, 2000);
+  }
+  function stopLogLive() { if (logTimer) { clearInterval(logTimer); logTimer = null; } }
 
   /* ---------------- 事件绑定 ---------------- */
   function bind() {
@@ -345,27 +367,33 @@
         Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (x) { x.classList.remove("active"); });
         b.classList.add("active");
         $("tab-" + b.dataset.tab).classList.add("active");
+        stopLogLive();
         if (b.dataset.tab === "status") refreshStatus();
         if (b.dataset.tab === "route") refreshRulesInfo();
         if (b.dataset.tab === "apps") loadApps();
-        if (b.dataset.tab === "log") showLog();
+        if (b.dataset.tab === "log") startLogLive();
       };
     });
 
     $("btn-start").onclick = function () {
-      toast("启动中…");
+      var done = busy("btn-start", "启动中…");
+      toast("启动中…（最多等 15 秒）");
       exec("sh " + MOD + "/scripts/on.sh").then(function (r) {
-        toast(r.code === 0 ? "已启动" : "启动失败: " + (r.err || r.out).slice(0, 140));
+        done();
+        toast(r.code === 0 ? "已启动" : "启动失败: " + (r.err || r.out).slice(0, 140), 4000);
         refreshStatus();
       });
     };
     $("btn-stop").onclick = function () {
-      exec("sh " + MOD + "/scripts/off.sh").then(function () { toast("已停止"); refreshStatus(); });
+      var done = busy("btn-stop", "停止中…");
+      exec("sh " + MOD + "/scripts/off.sh").then(function () { done(); toast("已停止"); refreshStatus(); });
     };
     $("btn-restart").onclick = function () {
-      toast("重启中…");
+      var done = busy("btn-restart", "重启中…");
+      toast("重启中…（约 5~15 秒）", 4000);
       exec("sh " + MOD + "/scripts/restart.sh").then(function (r) {
-        toast(r.code === 0 ? "已重启" : "失败: " + (r.err || r.out).slice(0, 140));
+        done();
+        toast(r.code === 0 ? "已重启" : "失败: " + (r.err || r.out).slice(0, 140), 4000);
         refreshStatus();
       });
     };
@@ -375,7 +403,8 @@
     };
     $("btn-save-engine").onclick = function () {
       S.engine.mode = $("engine-mode").value;
-      apply(true);
+      var done = busy("btn-save-engine", "保存中…");
+      apply(true).then(function (ok) { done(); toast(ok ? "已保存并重启" : "保存失败", 3500); });
     };
     $("btn-import").onclick = function () {
       var txt = $("link-input").value.trim();
@@ -399,8 +428,12 @@
       try { cfg = G.buildConfig(S); } catch (e) { hint("node-hint", "配置不完整: " + e.message, "bad"); return; }
       var server = S.node.server;
       if (!server) { hint("node-hint", "服务器地址不能为空", "bad"); return; }
-      hint("node-hint", "保存中…");
-      apply(true).then(function () { hint("node-hint", "已保存", "ok"); });
+      var done = busy("btn-save-node", "保存中…");
+      hint("node-hint", "正在写入配置并重启核心…（约 5~15 秒）");
+      apply(true).then(function (ok) {
+        done();
+        hint("node-hint", ok ? "已保存并重启 · " + new Date().toLocaleTimeString() : "保存失败，见上方提示", ok ? "ok" : "bad");
+      });
     };
     $("btn-test").onclick = function () {
       hint("node-hint", "测试中…");
@@ -410,7 +443,12 @@
     };
     $("btn-save-route").onclick = function () {
       collectRoute();
-      apply(true).then(function () { hint("route-hint", "已应用", "ok"); });
+      var done = busy("btn-save-route", "保存中…", "route-busy");
+      hint("route-hint", "正在写入配置并重启核心…（约 5~15 秒，期间网络会瞬断）");
+      apply(true).then(function (ok) {
+        done();
+        hint("route-hint", ok ? "已保存并重启 · " + new Date().toLocaleTimeString() : "保存失败，见上方提示", ok ? "ok" : "bad");
+      });
     };
     $("btn-update-rules").onclick = function () {
       toast("更新中…");
@@ -419,6 +457,7 @@
       });
     };
     $("btn-save-apps").onclick = function () {
+      var doneApps = busy("btn-save-apps", "保存中…");
       var ap = [], ad = [];
       Array.prototype.forEach.call(document.querySelectorAll("#app-list select[data-uid]"), function (el) {
         var uid = parseInt(el.dataset.uid, 10);
@@ -429,12 +468,17 @@
       S.routing.app_proxy = ap;
       S.routing.app_direct = ad;
       S.routing.exclude_uids = [];   // 旧字段清空，避免和 app_direct 重复
-      apply(true).then(function () {
-        toast("已应用：走代理 " + ap.length + " 个，直连 " + ad.length + " 个");
+      apply(true).then(function (ok) {
+        doneApps();
+        toast(ok ? "已应用：走代理 " + ap.length + " 个，直连 " + ad.length + " 个" : "保存失败", 4000);
       });
     };
-    $("btn-refresh-log").onclick = function () { showLog(); };
-    $("btn-svc-log").onclick = function () { showLog("svc"); };
+    $("btn-live-log").onclick = function () {
+      logPaused = !logPaused;
+      var b = $("btn-live-log");
+      if (b) b.textContent = logPaused ? "继续" : "暂停";
+    };
+    $("btn-svc-log").onclick = function () { logPaused = true; $("btn-live-log").textContent = "继续"; showLog("svc"); };
     $("btn-clear-log").onclick = function () {
       exec(": > '" + DATA + "/logs/sing-box.log'").then(function () { showLog(); });
     };

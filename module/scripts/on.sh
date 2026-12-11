@@ -11,10 +11,10 @@ if ! ensure_supervisor; then
   exit $?
 fi
 i=0
-while [ $i -lt 20 ]; do
+while [ $i -lt 15 ]; do
   sb_running && { echo "OK: started (supervisor 托管)"; exit 0; }
   sleep 1; i=$((i+1))
 done
 tail -3 "$SERVICELOG" 2>/dev/null
-echo "ERR: 20 秒内没起来，详见 logs/service.log"
+echo "ERR: 15 秒内没起来，详见 logs/service.log"
 exit 1

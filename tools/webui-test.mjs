@@ -122,6 +122,8 @@ ok("调用了 restart.sh", CALLS.some(c => c.includes("restart.sh")));
 const st = FILES.get(DATA + "/settings.json");
 ok("settings.json 可解析且含 node", !!st && JSON.parse(st).node.server === "203.0.113.9");
 ok("写入了 genver（配置版本闸门）", String(FILES.get(DATA + "/genver") || "").trim() === "3", FILES.get(DATA + "/genver"));
+ok("保存后按钮恢复可用（不会卡成 disabled）", els.get("btn-save-node").disabled !== true, String(els.get("btn-save-node").disabled));
+ok("点「保存并重启」真的跑通了 apply（不是抛异常）", CALLS.some(c => c.includes("restart.sh")), CALLS.length + " 次 shell 调用");
 
 console.log("== 状态刷新 ==");
 els.get("btn-start").onclick();
@@ -134,7 +136,7 @@ console.log("== 应用页 ==");
 try { els.get("btn-save-apps").onclick(); ok("保存应用排除无异常", true); } catch (e) { ok("保存应用排除无异常", false, e.message); }
 
 console.log("== 日志页 / 其他按钮 ==");
-for (const btn of ["btn-refresh-log", "btn-svc-log", "btn-clear-log", "btn-stop", "btn-restart", "btn-test", "btn-update-rules"]) {
+for (const btn of ["btn-live-log", "btn-svc-log", "btn-clear-log", "btn-stop", "btn-restart", "btn-test", "btn-update-rules", "btn-save-route", "btn-save-engine", "btn-save-apps"]) {
   try { const h = els.get(btn).onclick; if (typeof h === "function") h(); ok(btn + " 可执行", true); }
   catch (e) { ok(btn + " 可执行", false, e.message); }
 }
