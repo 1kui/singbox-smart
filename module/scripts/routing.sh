@@ -48,28 +48,46 @@ tun_node_ok() {
 write_statefw() { echo "$1" > "$RUNDIR/fw" 2>/dev/null; }
 
 # ---------- 策略路由 ----------
-iprule_up() {
-  # 不同 iproute2/toybox 对掩码写法宽容度不同：带掩码和裸值都删一遍
+# 清掉本模块可能留下的所有规则/路由（不同 iproute2/toybox 语法宽容度不一，多路兜底）
+iprule_purge() {
   ip rule del fwmark $MARK table $TABLE 2>/dev/null
   ip rule del fwmark ${MARK%%/*} table $TABLE 2>/dev/null
+  ip rule del fwmark $MARK 2>/dev/null
+  # 兜底：按 pref 删掉任何指向本表号的规则（不依赖 fwmark 写法）
+  ip rule show 2>/dev/null | grep -F "$TABLE" | while read -r ln; do
+    _p=$(printf '%s' "$ln" | sed 's/:.*//' | tr -d ' ')
+    case "$_p" in ''|*[!0-9]*) continue ;; esac
+    ip rule del pref "$_p" 2>/dev/null && log "purge: 删除残留规则 pref=$_p"
+  done
   ip route flush table $TABLE 2>/dev/null
-  ip rule add fwmark $MARK table $TABLE pref $PREF 2>/dev/null || log "ip rule add 失败（可能已存在）"
-  ip route add local 0.0.0.0/0 dev lo table $TABLE 2>/dev/null || log "ip route add 失败"
-  # 自检：规则/路由真到位才继续，否则包被打标却没有出路 = 静默断网
-  # 注意：ip rule show 输出的是 "lookup <table>"，不是 "table <table>"
-  if ! ip rule show 2>/dev/null | grep -q "lookup $TABLE"; then
-    log "自检失败：ip rule 中没有 lookup $TABLE（当前共 $(ip rule show 2>/dev/null | wc -l) 条）"
-    return 1
-  fi
-  if ! ip route show table $TABLE 2>/dev/null | grep -q "dev lo"; then
-    log "自检失败：table $TABLE 中没有 local 路由"
+}
+
+iprule_up() {
+  iprule_purge
+
+  # 加法也做多路兜底：不同实现支持的写法不一样
+  ip rule add fwmark $MARK table $TABLE pref $PREF 2>/dev/null \
+    || ip rule add fwmark $MARK table $TABLE 2>/dev/null \
+    || ip rule add fwmark ${MARK%%/*} table $TABLE pref $PREF 2>/dev/null \
+    || log "ip rule add 三种写法都失败"
+
+  ip route add local 0.0.0.0/0 dev lo table $TABLE 2>/dev/null \
+    || ip route add local default dev lo table $TABLE 2>/dev/null \
+    || log "ip route add 两种写法都失败"
+
+  # 自检：不解析具体输出格式，只认表号在不在（lookup 10001 / table 10001 都算）
+  _okr=0; ip rule show 2>/dev/null | grep -qF "$TABLE" && _okr=1
+  _okt=0; ip route show table $TABLE 2>/dev/null | grep -q "dev lo" && _okt=1
+  if [ "$_okr" = 0 ] || [ "$_okt" = 0 ]; then
+    log "自检失败 rule=$_okr route=$_okt"
+    log "ip rule show: $(ip rule show 2>/dev/null | head -25 | tr '\n' '|')"
+    log "ip route show table $TABLE: $(ip route show table $TABLE 2>/dev/null | tr '\n' '|')"
     return 1
   fi
   log "iprule: $(ip rule show 2>/dev/null | grep -c .) rules, table $TABLE=$(ip route show table $TABLE 2>/dev/null | head -1)"
 }
 iprule_down() {
-  ip rule del fwmark $MARK table $TABLE 2>/dev/null
-  ip route flush table $TABLE 2>/dev/null
+  iprule_purge
 }
 
 # ---------- iptables ----------

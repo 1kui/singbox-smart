@@ -3,9 +3,14 @@
 . /data/adb/modules/singbox-smart/scripts/routing.sh
 STATE=$RUNDIR/state
 
-if [ -f "$RUNDIR/watchdog.pid" ]; then kill "$(cat "$RUNDIR/watchdog.pid" 2>/dev/null)" 2>/dev/null; rm -f "$RUNDIR/watchdog.pid"; fi
+# 注意：这里不杀 supervisor —— 关了代理守护还要在，才能下次一键再开
 
 p=$(sb_pid)
+# 进程认不出但端口还在监听 → 用 pidof 兜底，别留下孤儿进程占着端口
+if [ -z "$p" ] && sb_port_open; then
+  p=$(pidof sing-box 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+$' | head -1)
+  [ -n "$p" ] && log "stop: 端口仍在监听，按 pidof 兜底找到 pid=$p"
+fi
 if [ -n "$p" ]; then
   kill "$p" 2>/dev/null
   i=0

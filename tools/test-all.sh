@@ -15,6 +15,7 @@ else
   echo "跳过 sing-box 相关校验（没有 $SB_BIN，先跑 node tools/build.mjs）"
 fi
 run "WebUI 逻辑测试（假 DOM + 假 ksu 桥）" node tools/webui-test.mjs
+pkill -f "\.work/sim/" 2>/dev/null; sleep 1   # 清掉上一次跑剩的桩进程，否则会误判 already running
 run "模块脚本沙箱测试（桩 iptables/ip/sing-box）" bash -c '
   rm -rf .work/sim/box && bash tools/sim/setup.sh "$PWD/.work/sim/box" >/dev/null && bash tools/sim/run.sh "$PWD/.work/sim/box"'
 

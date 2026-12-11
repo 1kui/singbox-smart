@@ -54,21 +54,70 @@ jget() {
 }
 
 # ---------- 状态 ------------------------------------------------
+# 找 sing-box 的 pid：pid 文件 → /proc cmdline 扫描 → pidof 三次机会
+# （真机上出现过 pid 文件/扫描都认不出、导致 WebUI 显示“已停止”、看门狗误拆规则的情况）
 sb_pid() {
   if [ -f "$PIDF" ]; then
-    p=$(cat "$PIDF" 2>/dev/null)
+    p=$(cat "$PIDF" 2>/dev/null | tr -d ' \t\r\n')
     if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "$p"; return 0; fi
   fi
-  # pid 文件丢了就按进程名找（-f 需要 procps，用 /proc 兜底）
+  # 按 cmdline 找（不依赖 procps）
   for d in /proc/[0-9]*; do
     [ -r "$d/cmdline" ] || continue
     _c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
-    case "$_c" in *"$MODDIR/bin/sing-box"*|*"$DATA_DIR/bin/sing-box"*) echo "${d#/proc/}"; return 0 ;; esac
+    case "$_c" in *"bin/sing-box"*) echo "${d#/proc/}"; return 0 ;; esac
+  done
+  # 最后兜底：名字完全一致的进程（toybox pidof）
+  _pp=$(pidof sing-box 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+$' | head -1)
+  [ -n "$_pp" ] && { echo "$_pp"; return 0; }
+  return 1
+}
+
+# 端口真的在 LISTEN 吗（第四层判定：进程认不出时，端口还在就说明核心活着）
+sb_port_open() {
+  _port=${1:-$(tproxy_port)}
+  [ -n "$_port" ] || return 1
+  _hex=$(printf '%04X' "$_port" 2>/dev/null) || return 1
+  for f in /proc/net/tcp /proc/net/tcp6; do
+    [ -r "$f" ] || continue
+    awk -v h=":$_hex" 'NR>1 && index($2,h)==length($2)-length(h)+1 && $4=="0A" {found=1} END{exit found?0:1}' "$f" && return 0
   done
   return 1
 }
 
-sb_running() { sb_pid >/dev/null 2>&1; }
+sb_running() { sb_pid >/dev/null 2>&1 || sb_port_open; }
+
+# ---------- 守护进程 ---------------------------------------------
+# supervisor 由 service.sh 在开机时派生（init 血统），WebUI 关掉也不影响；
+# sing-box 由它拉起，所以 App 被杀不会连带杀掉代理。
+sup_pid() {
+  [ -f "$RUNDIR/supervisor.pid" ] || return 1
+  _sp=$(cat "$RUNDIR/supervisor.pid" 2>/dev/null | tr -d ' \t\r\n')
+  [ -n "$_sp" ] && kill -0 "$_sp" 2>/dev/null && { echo "$_sp"; return 0; }
+  # pid 文件失效时按 cmdline 找
+  for d in /proc/[0-9]*; do
+    [ -r "$d/cmdline" ] || continue
+    _c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
+    case "$_c" in *scripts/supervisor.sh*) echo "${d#/proc/}"; return 0 ;; esac
+  done
+  return 1
+}
+
+ensure_supervisor() {
+  [ -n "$(sup_pid)" ] && return 0
+  if command -v setsid >/dev/null 2>&1; then
+    setsid sh "$MODDIR/scripts/supervisor.sh" >/dev/null 2>&1 &
+  else
+    nohup sh "$MODDIR/scripts/supervisor.sh" >/dev/null 2>&1 &
+  fi
+  i=0
+  while [ $i -lt 10 ]; do
+    sleep 1
+    [ -n "$(sup_pid)" ] && return 0
+    i=$((i+1))
+  done
+  return 1
+}
 
 # ---------- 文件锁：防止 service.sh 与手动启动打架 ----------
 take_lock() {

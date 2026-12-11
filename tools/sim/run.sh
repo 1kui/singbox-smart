@@ -45,7 +45,7 @@ IPL=$(cat "$SIM_IP_LOG")
 chk "ip rule 用掩码匹配" "fwmark 0x1000000/0x1000000 table 10001 pref 15900" "$IPL"
 chk "ip route local default dev lo" "local 0.0.0.0/0 dev lo table 10001" "$IPL"
 chk "IPv6 已标记为关过" "" "$([ -f "$DATA/run/ipv6_off" ] && echo ok || echo '')"
-chk "watchdog 起了" "" "$([ -f "$DATA/run/watchdog.pid" ] && echo ok || echo '')"
+chk "纯 start.sh 不自己拉守护（守护由 service.sh / on.sh 负责）" "no" "$([ -f "$DATA/run/supervisor.pid" ] && echo ok || echo no)"
 
 echo "== 4. 重复启动 =="
 out=$(S start.sh); chk "幂等：已在运行直接返回" "already running" "$out"
@@ -91,15 +91,27 @@ out=$(SIM_RUN_OK=0 sh "$MOD/scripts/start.sh" 2>&1)
 chk "启动即退出时报错" "sing-box 启动即退出" "$out"
 chk "并已回滚 state" "running=0" "$(cat "$DATA/run/state")"
 
-echo "== 11. 看门狗 =="
+echo "== 11. supervisor 守护 =="
 printf '{"inbounds":[{"type":"tproxy","tag":"t","listen_port":17890}],"outbounds":[]}' > "$DATA/config.json"
-  echo 3 > "$DATA/genver"
-S start.sh >/dev/null; PID=$(cat "$DATA/run/sing-box.pid"); kill -9 "$PID" 2>/dev/null
-WD=$(cat "$DATA/run/watchdog.pid" 2>/dev/null); [ -n "$WD" ] && kill -9 "$WD" 2>/dev/null
-sh "$MOD/scripts/watchdog.sh" >/dev/null 2>&1 &
-WDPID=$!; sleep 33; kill -9 $WDPID 2>/dev/null
-chk "看门狗把状态改成未运行" "running=0" "$(cat "$DATA/run/state")"
-chk "看门狗写了原因" "异常退出" "$(cat "$DATA/run/state")"
+echo 3 > "$DATA/genver"
+out=$(sh "$MOD/scripts/on.sh" 2>&1); chk "on.sh 由守护托管启动" "supervisor 托管" "$out"
+chk "supervisor pid 文件存在" "ok" "$([ -f "$DATA/run/supervisor.pid" ] && echo ok || echo no)"
+SP=$(cat "$DATA/run/supervisor.pid" 2>/dev/null)
+chk "supervisor 进程活着" "1" "$(tr '\0' ' ' < "/proc/$SP/cmdline" 2>/dev/null | grep -c supervisor.sh)"
+P1=$(cat "$DATA/run/sing-box.pid" 2>/dev/null)
+kill -9 "$P1" 2>/dev/null
+echo "  ……杀掉 sing-box，等守护自愈（最多 15s）"
+selfheal=0
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  sleep 1
+  P2=$(cat "$DATA/run/sing-box.pid" 2>/dev/null)
+  if [ -n "$P2" ] && [ "$P2" != "$P1" ] && kill -0 "$P2" 2>/dev/null; then selfheal=1; break; fi
+done
+chk "被 kill 后守护自动拉起新进程" "1" "$selfheal"
+out=$(sh "$MOD/scripts/off.sh" 2>&1); chk "off.sh 停掉" "OK: stopped" "$out"
+chk "off 后 enabled=0" "0" "$(cat "$DATA/enabled")"
+chk "off 后 supervisor 仍在（留着下次一键开）" "1" "$(tr '\0' ' ' < "/proc/$SP/cmdline" 2>/dev/null | grep -c supervisor.sh)"
+kill -9 "$SP" 2>/dev/null
 
 echo "== 12. 卸载 =="
 S start.sh >/dev/null
@@ -108,3 +120,4 @@ chk "卸载时真的调了 stop（拆规则）" "SBX_PRE" "$(cat "$SIM_IPT_LOG" 
 
 echo
 echo "===== PASS=$PASS FAIL=$FAIL ====="
+[ "$FAIL" = 0 ] || exit 1

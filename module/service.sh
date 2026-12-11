@@ -11,10 +11,21 @@ i=0
 while [ "$(getprop sys.boot_completed)" != "1" ] && [ $i -lt 120 ]; do sleep 2; i=$((i+1)); done
 sleep 3
 
-# 自启开关
-if [ "$(jget "$SETTINGS" autostart)" = "false" ]; then log "autostart=false，跳过"; exit 0; fi
-if [ "$(cat "$DATA_DIR/enabled" 2>/dev/null)" = "0" ]; then log "enabled=0，跳过"; exit 0; fi
+# 1) 先确保守护进程在线（init 血统的子进程，面具 App 关掉也不受影响）
+if ensure_supervisor; then log "supervisor 已在线 pid=$(sup_pid)"; else log "supervisor 启动失败"; fi
+
+# 2) 自启开关：关掉就把用户意图置 0（守护会负责收工）
+if [ "$(jget "$SETTINGS" autostart)" = "false" ]; then
+  log "autostart=false：本次开机不自动开代理"
+  echo 0 > "$DATA_DIR/enabled"
+  exit 0
+fi
+
+# 3) 没有配置就等着（用户先在 WebUI 保存）
 [ -f "$CONF" ] || { log "没有 config.json，等用户在 WebUI 里保存"; exit 0; }
+
+# 4) 有配置且用户上次是开的 → 置 1，交给守护拉起
+echo 1 > "$DATA_DIR/enabled"
 
 # 等网络（最多约 60s）
 i=0

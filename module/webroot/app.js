@@ -240,6 +240,12 @@
   /* ---------------- 状态 ---------------- */
   function refreshStatus() {
     return exec("sh " + MOD + "/scripts/status.sh").then(function (r) {
+      if (r.code !== 0 || !String(r.out || "").trim()) {
+        $("state").textContent = "状态未知";
+        $("dot").className = "dot";
+        hint("hint", "读取状态失败：" + ((r.err || "").slice(0, 100) || "无输出"), "bad");
+        return {};
+      }
       var st = {};
       (r.out || "").split("\n").forEach(function (ln) {
         var i = ln.indexOf("=");
@@ -249,7 +255,10 @@
       $("state").textContent = on ? "运行中" : "已停止";
       $("dot").className = "dot" + (on ? " on" : "");
       $("pid").textContent = st.pid || "-";
-      $("mode").textContent = st.engine === "tun" ? "TUN" : (st.engine === "tproxy" ? "TPROXY" : (st.engine || "-"));
+      var engTxt = st.engine === "tun" ? "TUN" : (st.engine === "tproxy" ? "TPROXY" : (st.engine || "-"));
+      if (st.port) engTxt += /open/.test(st.port) ? " · 监听中" : " · 未监听";
+      $("mode").textContent = engTxt;
+      if (st.note) hint("hint", st.note, "");
       $("kver").textContent = st.kernel || "-";
       $("sbver").textContent = st.version || "-";
       $("sub").textContent = (on ? "运行中 · " : "已停止 · ") + (st.engine || "") +
@@ -324,13 +333,13 @@
 
     $("btn-start").onclick = function () {
       toast("启动中…");
-      exec("sh " + MOD + "/scripts/start.sh").then(function (r) {
+      exec("sh " + MOD + "/scripts/on.sh").then(function (r) {
         toast(r.code === 0 ? "已启动" : "启动失败: " + (r.err || r.out).slice(0, 140));
         refreshStatus();
       });
     };
     $("btn-stop").onclick = function () {
-      exec("sh " + MOD + "/scripts/stop.sh").then(function () { toast("已停止"); refreshStatus(); });
+      exec("sh " + MOD + "/scripts/off.sh").then(function () { toast("已停止"); refreshStatus(); });
     };
     $("btn-restart").onclick = function () {
       toast("重启中…");

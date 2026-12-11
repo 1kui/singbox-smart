@@ -85,12 +85,7 @@ echo "$PID" > "$PIDF"
   echo "kernel=$(uname -r)"
   echo "version=$("$BIN" version 2>/dev/null | head -1 | sed 's/sing-box version //')"
 } > "$STATE"
-if command -v setsid >/dev/null 2>&1; then
-  setsid sh "$MODDIR/scripts/watchdog.sh" >/dev/null 2>&1 &
-else
-  nohup sh "$MODDIR/scripts/watchdog.sh" >/dev/null 2>&1 &
-fi
-echo $! > "$RUNDIR/watchdog.pid"
+# 崩溃自愈交给 supervisor（supervisor.sh），这里不再另起看门狗
 log "watchdog pid=$(cat "$RUNDIR/watchdog.pid" 2>/dev/null)"
 log "启动成功 pid=$PID engine=$ENGINE"
 echo "OK: started pid=$PID engine=$ENGINE"
