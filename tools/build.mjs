@@ -30,6 +30,7 @@ function findFile(dir, name) {
 /* ---------- 1. sing-box 二进制 ---------- */
 function ensureBinary() {
   const out = join(MOD, "bin", "sing-box");
+  mkdirSync(join(MOD, "bin"), { recursive: true });   // 空目录不进 git，必须自己建
   if (existsSync(out) && statSync(out).size > 5_000_000) {
     log("二进制已存在:", out, (statSync(out).size / 1048576).toFixed(1) + "MB");
     return;
