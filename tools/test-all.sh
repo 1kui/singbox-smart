@@ -17,7 +17,8 @@ if [ -x "$SB_BIN" ]; then
 else
   echo "跳过 sing-box 相关校验（没有 $SB_BIN，先跑 node tools/build.mjs）"
 fi
-run "WebUI 逻辑测试（假 DOM + 假 ksu 桥）" node tools/webui-test.mjs
+run "UI 一致性静态检查（HTML/CSS/JS）" node tools/ui-check.mjs
+  run "WebUI 逻辑测试（假 DOM + 假 ksu 桥）" node tools/webui-test.mjs
 # 清掉上一次跑剩的桩进程（按 argv 精确匹配，别用 pkill -f 宽匹配，会误杀自己）
 for f in .work/sim/*/adb/singbox-smart/run/*.pid; do
   [ -f "$f" ] || continue

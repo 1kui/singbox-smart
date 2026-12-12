@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="sb-asset-ver" content="300">
 <title>sing-box 智能分流</title>
-<meta name="sb-asset-ver" content="204">
-<link rel="stylesheet" href="style.css?v=204">
+<link rel="stylesheet" href="style.css?v=300">
 </head>
 <body>
-<header>
+
+<header class="appbar">
   <h1>sing-box 智能分流</h1>
   <div id="sub" class="sub">加载中…</div>
 </header>
@@ -17,160 +18,197 @@
   <!-- ================= 状态 ================= -->
   <section id="tab-status" class="tab active">
     <div class="card">
-      <div class="row between">
-        <div>
-          <div class="label">运行状态</div>
-          <div id="state" class="big">检测中…</div>
+      <div class="card-head">
+        <div class="title">运行状态</div>
+        <div class="aside"><span id="dot" class="dot"></span> <span id="state">检测中…</span></div>
+      </div>
+      <div class="card-body tight">
+        <div class="kv">
+          <div><div class="k">工作模式</div><div class="v" id="mode">-</div></div>
+          <div><div class="k">进程 PID</div><div class="v" id="pid">-</div></div>
+          <div><div class="k">内核</div><div class="v" id="kver">-</div></div>
+          <div><div class="k">sing-box</div><div class="v" id="sbver">-</div></div>
         </div>
-        <div id="dot" class="dot"></div>
+        <div class="btn-row">
+          <button id="btn-start" class="btn primary">启动</button>
+          <button id="btn-stop" class="btn">停止</button>
+          <button id="btn-restart" class="btn">重启</button>
+        </div>
+        <div id="hint" class="hint" data-base="hint"></div>
       </div>
-      <div class="grid2">
-        <div><div class="label">模式</div><div id="mode">-</div></div>
-        <div><div class="label">PID</div><div id="pid">-</div></div>
-        <div><div class="label">内核</div><div id="kver">-</div></div>
-        <div><div class="label">sing-box</div><div id="sbver">-</div></div>
-      </div>
-      <div class="btns">
-        <button id="btn-start" class="primary">启动</button>
-        <button id="btn-stop">停止</button>
-        <button id="btn-restart">重启</button>
-      </div>
-      <div id="hint" class="hint"></div>
     </div>
 
     <div class="card">
-      <div class="row between">
-        <div class="label">开机自启</div>
-        <label class="switch"><input type="checkbox" id="autostart"><span></span></label>
+      <div class="card-head"><div class="title">开机与引擎</div></div>
+      <div class="card-body tight">
+        <div class="field">
+          <label>开机自动启动</label>
+          <label class="switch"><input type="checkbox" id="autostart"><span></span></label>
+        </div>
+        <div class="field">
+          <label>转发引擎</label>
+          <select id="engine-mode">
+            <option value="auto">自动（推荐）</option>
+            <option value="tproxy">TPROXY（无 VPN 图标）</option>
+            <option value="tun">TUN（虚拟网卡）</option>
+          </select>
+        </div>
+        <div class="hint">改引擎会重启核心；日常不用动。</div>
+        <div class="btn-row"><button id="btn-save-engine" class="btn primary">保存并重启</button></div>
       </div>
-      <div class="row between">
-        <div class="label">工作模式</div>
-        <select id="engine-mode">
-          <option value="auto">自动（推荐）</option>
-          <option value="tproxy">TPROXY（无 VPN 图标）</option>
-          <option value="tun">TUN（虚拟网卡）</option>
-        </select>
-      </div>
-      <div class="hint">改完模式点「保存并重启」生效。</div>
-      <div class="btns"><button id="btn-save-engine" class="primary">保存并重启</button></div>
     </div>
+
+    <div class="foot" id="ver-foot">-</div>
   </section>
 
   <!-- ================= 节点 ================= -->
   <section id="tab-node" class="tab">
     <div class="card">
-      <div class="label">从分享链导入（可选）</div>
-      <textarea id="link-input" rows="3" placeholder="ss:// / vmess:// / vless:// / trojan:// / hysteria2:// / tuic://&#10;粘贴后点“解析并填入”，下面的字段会自动填好"></textarea>
-      <div class="btns"><button id="btn-import" class="primary">解析并填入</button></div>
-      <div id="import-hint" class="hint"></div>
+      <div class="card-head"><div class="title">节点</div><div class="aside" id="node-type-wrap"></div></div>
+      <div class="card-body tight">
+        <div class="field">
+          <label>协议</label>
+          <select id="node-type">
+            <option value="vless">VLESS（含 Reality）</option>
+            <option value="vmess">VMess</option>
+            <option value="ss">Shadowsocks</option>
+            <option value="trojan">Trojan</option>
+            <option value="hysteria2">Hysteria2</option>
+            <option value="tuic">TUIC</option>
+          </select>
+        </div>
+        <div id="node-fields"></div>
+        <div class="btn-row">
+          <button id="btn-save-node" class="btn primary">保存并重启</button>
+          <button id="btn-test" class="btn">测试连通</button>
+        </div>
+        <div id="node-hint" class="hint" data-base="hint"></div>
+      </div>
     </div>
+
     <div class="card">
-      <div class="row between">
-        <div class="label">协议</div>
-        <select id="node-type">
-          <option value="vless">VLESS（含 Reality）</option>
-          <option value="vmess">VMess</option>
-          <option value="ss">Shadowsocks</option>
-          <option value="trojan">Trojan</option>
-          <option value="hysteria2">Hysteria2</option>
-          <option value="tuic">TUIC</option>
-        </select>
+      <div class="card-head"><div class="title">从分享链导入</div><div class="aside">可选</div></div>
+      <div class="card-body tight">
+        <textarea id="link-input" rows="3" placeholder="ss:// / vmess:// / vless:// / trojan:// / hysteria2:// / tuic://&#10;粘贴后点「解析并填入」，下方字段自动填好"></textarea>
+        <div class="btn-row"><button id="btn-import" class="btn">解析并填入</button></div>
+        <div id="import-hint" class="hint" data-base="hint"></div>
       </div>
-      <div id="node-fields"></div>
-      <div class="btns">
-        <button id="btn-save-node" class="primary">保存</button>
-        <button id="btn-test">测试连通</button>
-      </div>
-      <div id="node-hint" class="hint"></div>
     </div>
   </section>
 
   <!-- ================= 分流 ================= -->
   <section id="tab-route" class="tab">
     <div class="card">
-      <div class="row between">
-        <div class="label">分流模式</div>
-        <select id="route-mode">
-          <option value="split">智能分流（国内直连 / 国外走代理）</option>
-          <option value="global">全局代理</option>
-          <option value="direct">全局直连（调试用）</option>
-        </select>
+      <div class="card-head"><div class="title">分流规则</div></div>
+      <div class="card-body tight">
+        <div class="field">
+          <label>分流模式</label>
+          <select id="route-mode">
+            <option value="split">智能分流（国内直连）</option>
+            <option value="global">全局代理</option>
+            <option value="direct">全局直连</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>代理侧 DNS</label>
+          <input id="dns-remote" placeholder="https://1.1.1.1/dns-query">
+        </div>
+        <div class="field">
+          <label>国内 DNS</label>
+          <input id="dns-cn" placeholder="223.5.5.5">
+        </div>
+        <div class="field">
+          <label>启用 IPv6</label>
+          <label class="switch"><input type="checkbox" id="ipv6"><span></span></label>
+        </div>
+        <div class="field">
+          <label>阻断 QUIC（UDP 443）</label>
+          <label class="switch"><input type="checkbox" id="block-quic"><span></span></label>
+        </div>
+        <div class="hint">阻断 QUIC 会让网页/视频回落 TCP，弱网更稳；个别纯 QUIC 应用会受影响。</div>
       </div>
-      <div class="row between">
-        <div class="label">代理侧 DNS</div>
-        <input id="dns-remote" placeholder="https://1.1.1.1/dns-query">
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div class="title">手动名单</div><div class="aside">优先于规则库</div></div>
+      <div class="card-body tight">
+        <div class="hint" style="margin-top:0">每行一个域名 / IP / CIDR。用于纠正自动分流判错的情况。</div>
+        <label class="hint" style="display:block;margin-top:12px;color:var(--fg-dim)">强制走代理</label>
+        <textarea id="force-proxy" rows="3" placeholder="google.com&#10;*.youtube.com&#10;1.1.1.1"></textarea>
+        <label class="hint" style="display:block;margin-top:12px;color:var(--fg-dim)">强制直连</label>
+        <textarea id="force-direct" rows="3" placeholder="example.cn&#10;223.5.5.5/32"></textarea>
+        <div class="btn-row"><button id="btn-save-route" class="btn primary">保存并重启</button></div>
+        <div id="route-hint" class="hint" data-base="hint"></div>
+        <div id="route-busy" class="busybar"><i></i></div>
       </div>
-      <div class="row between">
-        <div class="label">国内 DNS</div>
-        <input id="dns-cn" placeholder="223.5.5.5">
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div class="title">规则库</div></div>
+      <div class="card-body tight">
+        <div class="hint" id="rules-info" style="margin-top:0">-</div>
+        <div class="btn-row"><button id="btn-update-rules" class="btn sm">更新规则库</button></div>
+        <div class="hint">来源：SagerNet 官方 sing-geosite / sing-geoip。</div>
       </div>
-      <div class="row between">
-        <div class="label">启用 IPv6</div>
-        <label class="switch"><input type="checkbox" id="ipv6"><span></span></label>
-      </div>
-      <div class="row between">
-        <div class="label">阻断 QUIC（UDP 443）</div>
-        <label class="switch"><input type="checkbox" id="block-quic"><span></span></label>
-      </div>
-      <div class="hint">阻断后网页/视频自动回落 TCP，弱网下更稳；个别纯 QUIC 应用（部分游戏语音）会受影响。</div>
-      <div class="label" style="margin-top:14px">强制走代理（每行一个：域名 / IP / CIDR）</div>
-      <textarea id="force-proxy" rows="3" placeholder="google.com&#10;*.youtube.com&#10;1.1.1.1"></textarea>
-      <div class="label" style="margin-top:10px">强制直连（同上）</div>
-      <textarea id="force-direct" rows="3" placeholder="example.cn&#10;223.5.5.5/32"></textarea>
-      <div class="hint">自动分流判错时用：国内 IP 却要代理、或海外域名却要直连的，写在这里优先于规则库。</div>
-      <div class="btns"><button id="btn-save-route" class="primary">保存并重启</button></div>
-      <div id="route-hint" class="hint"></div>
-      <div id="route-busy" class="busybar"><i></i></div>
-      <details>
-        <summary>规则库</summary>
-        <div class="hint" id="rules-info">-</div>
-        <div class="btns"><button id="btn-update-rules">更新规则库</button></div>
-        <div class="hint">规则来自 SagerNet 官方 sing-geosite / sing-geoip（geosite-cn、geoip-cn）。</div>
-      </details>
     </div>
   </section>
 
   <!-- ================= 应用 ================= -->
   <section id="tab-apps" class="tab">
     <div class="card">
-      <div class="label">按应用分流</div>
-      <div class="hint">每个应用三选一：<b>默认</b>＝跟随上面的分流规则；<b>走代理</b>＝它的全部流量强制走节点；<b>直接连</b>＝完全绕过代理。<br>TPROXY 模式靠 iptables 按 UID 分流（最可靠）；TUN 模式靠 sing-box 自己按 UID 匹配。</div>
-      <input id="app-search" placeholder="搜索应用名或包名" autocomplete="off">
-      <div id="app-list" class="applist"><div class="hint">点这里加载应用列表…</div></div>
-      <div class="btns"><button id="btn-save-apps" class="primary">保存并重启</button></div>
-      <div id="app-hint" class="hint"></div>
+      <div class="card-head">
+        <div class="title">按应用分流</div>
+        <div class="aside" id="app-count"></div>
+      </div>
+      <div class="card-body tight">
+        <div class="hint" style="margin-top:0">
+          <b>走代理</b>＝该应用全部流量强制走节点；<b>直接连</b>＝完全绕过代理；<b>默认</b>＝跟随分流规则。
+        </div>
+        <input id="app-search" placeholder="搜索应用名或包名" autocomplete="off" style="width:100%;margin-top:10px">
+        <div id="app-list" class="list"><div class="empty">正在读取应用列表…</div></div>
+        <div class="btn-row"><button id="btn-save-apps" class="btn primary">保存（立即生效）</button></div>
+        <div id="app-hint" class="hint" data-base="hint"></div>
+      </div>
     </div>
   </section>
 
   <!-- ================= 日志 ================= -->
   <section id="tab-log" class="tab">
     <div class="card">
-      <div class="row between">
-        <div class="label">sing-box 日志（自动刷新 2s）</div>
-        <button id="btn-live-log" class="mini">暂停</button>
+      <div class="card-head">
+        <div class="title">运行日志</div>
+        <div class="aside">自动刷新</div>
       </div>
-      <pre id="log"></pre>
-      <div class="btns">
-        <button id="btn-clear-log">清空</button>
-        <button id="btn-svc-log">看服务日志</button>
+      <div class="card-body tight">
+        <div class="log-toolbar">
+          <select id="log-level">
+            <option value="all">全部</option>
+            <option value="err">只看错误</option>
+            <option value="proxy">只看走节点</option>
+          </select>
+          <button id="btn-live-log" class="btn sm">暂停</button>
+          <button id="btn-svc-log" class="btn sm">服务日志</button>
+          <button id="btn-clear-log" class="btn sm">清空</button>
+        </div>
+        <pre id="log" class="log">(加载中…)</pre>
       </div>
     </div>
   </section>
 </main>
 
-<nav>
-  <button class="nav active" data-tab="status">状态</button>
-  <button class="nav" data-tab="node">节点</button>
-  <button class="nav" data-tab="route">分流</button>
-  <button class="nav" data-tab="apps">应用</button>
-  <button class="nav" data-tab="log">日志</button>
+<nav class="tabbar">
+  <button class="nav active" data-tab="status"><span class="ico">◎</span>状态</button>
+  <button class="nav" data-tab="node"><span class="ico">⇄</span>节点</button>
+  <button class="nav" data-tab="route"><span class="ico">⑂</span>分流</button>
+  <button class="nav" data-tab="apps"><span class="ico">▤</span>应用</button>
+  <button class="nav" data-tab="log"><span class="ico">≡</span>日志</button>
 </nav>
 
 <div id="toast" class="toast"></div>
 
-<script>window.SB_PAGE_VER = "204";</script>
-<script src="gen.js?v=204"></script>
-<script src="link.js?v=204"></script>
-<script src="app.js?v=204"></script>
+<script>window.SB_PAGE_VER = "300";</script>
+<script src="gen.js?v=300"></script>
+<script src="link.js?v=300"></script>
+<script src="app.js?v=300"></script>
 </body>
 </html>

@@ -8,7 +8,7 @@
   var DATA = G.DATA_DIR, MOD = G.MOD_DIR;
   var SETTINGS = DATA + "/settings.json";
   var CONFIG = DATA + "/config.json";
-  var ASSET_VER = "204";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
+  var ASSET_VER = "300";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
   var GENVER = 3;          // 生成器版本：配置结构一改就 +1，旧 config.json 会被自动重建
   var S = null;            // 当前 settings
   var appsLoaded = false;
@@ -54,8 +54,9 @@
   function hint(el, msg, cls) {
     var n = typeof el === "string" ? $(el) : el;
     if (!n) return;
+    var base = n.getAttribute("data-base") || "hint";   // 保留基础类，避免把 banner 之类覆盖掉
+    n.className = base + (cls ? " " + cls : "");
     n.textContent = msg || "";
-    n.className = "hint" + (cls ? " " + cls : "");
   }
   // 忙碌态：按钮禁用+改文案+进度条，避免“点了没反应”的错觉
   function applyMsg() {
@@ -188,12 +189,24 @@
       if (txt) { try { parsed = JSON.parse(txt); } catch (e) { toast("settings.json 解析失败，已用默认值"); } }
       S = G.normalize(parsed || {});
       applyToUi();
+      showFoot();
       return ensureFreshConfig().then(function () { return S; });
     });
   }
 
   // 模块升级后，设备上的 config.json 可能是旧版生成器写的（含已废弃字段），
   // 这里比对版本号自动重建一次：用户只要打开 WebUI 就自愈。
+  // 页脚显示模块版本 / 页面脚本版本，排障时一眼看出跑的是哪个版本
+  function showFoot() {
+    var el = $("ver-foot");
+    if (!el) return;
+    var mv = "";
+    try {
+      if (ksu && typeof ksu.moduleInfo === "function") mv = JSON.parse(ksu.moduleInfo()).version || "";
+    } catch (e) { }
+    el.textContent = (mv ? "模块 " + mv + " · " : "") + "页面 " + ASSET_VER + " · 数据 " + (window.SB_PAGE_VER || "?");
+  }
+
   function ensureFreshConfig() {
     // 三种情况需要重建：生成器版本变了 / 配置缺失 / settings 比 config 新（命令行改过名单）
     var cmd = "cat " + DATA + "/genver 2>/dev/null; echo ---; test -f " + CONFIG + " && echo HAVE; echo ---; " +
@@ -374,17 +387,35 @@
         "</div>";
     }).join("");
     appsLoaded = true;
+    updateAppCount();
+  }
+
+  function updateAppCount() {
+    var el = $("app-count");
+    if (!el) return;
+    var ap = (S.routing.app_proxy || []).length, ad = (S.routing.app_direct || []).length;
+    el.textContent = (ap + ad) ? ("代理 " + ap + " · 直连 " + ad) : "未设置";
   }
 
   /* ---------------- 日志 ---------------- */
   var logTimer = null, logPaused = false;
+  var logRaw = "";
+  function renderLog() {
+    var pre = $("log");
+    if (!pre) return;
+    var lv = $("log-level") ? $("log-level").value : "all";
+    var lines = String(logRaw || "").split("\n");
+    if (lv === "err") lines = lines.filter(function (l) { return /ERROR|FATAL|WARN/.test(l); });
+    else if (lv === "proxy") lines = lines.filter(function (l) { return /\[proxy\]/.test(l); });
+    var atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 40;
+    pre.textContent = lines.join("\n").trim() || (lv === "all" ? "(暂无日志)" : "(没有符合条件的日志)");
+    if (atBottom) pre.scrollTop = pre.scrollHeight;
+  }
   function showLog(which) {
     var f = which === "svc" ? DATA + "/logs/service.log" : DATA + "/logs/sing-box.log";
-    var pre = $("log");
-    var atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 40;
-    return exec("tail -n 200 '" + f + "' 2>/dev/null").then(function (r) {
-      pre.textContent = r.out || "(空)";
-      if (atBottom) pre.scrollTop = pre.scrollHeight;   // 粘在底部才自动跟随
+    return exec("tail -n 300 '" + f + "' 2>/dev/null").then(function (r) {
+      logRaw = r.out || "";
+      renderLog();
     });
   }
   function startLogLive() {
@@ -512,6 +543,7 @@
       S.routing.app_proxy = ap;
       S.routing.app_direct = ad;
       S.routing.exclude_uids = [];   // 旧字段清空，避免和 app_direct 重复
+      updateAppCount();
       // 名单只影响 iptables（force 入站常驻），所以不重启核心、不断流、秒级生效
       var sj = JSON.stringify(S, null, 2);
       var base = DATA + "/.apply-settings.json";
@@ -531,6 +563,7 @@
         refreshStatus();
       });
     };
+    if ($("log-level")) $("log-level").onchange = function () { renderLog(); };
     $("btn-live-log").onclick = function () {
       logPaused = !logPaused;
       var b = $("btn-live-log");
@@ -540,11 +573,15 @@
     $("btn-clear-log").onclick = function () {
       exec(": > '" + DATA + "/logs/sing-box.log'").then(function () { showLog(); });
     };
+    var searchTimer = null;
     $("app-search").oninput = function () {
       var q = this.value.toLowerCase();
-      Array.prototype.forEach.call(document.querySelectorAll("#app-list .approw"), function (row) {
-        row.style.display = row.textContent.toLowerCase().indexOf(q) >= 0 ? "" : "none";
-      });
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () {
+        Array.prototype.forEach.call(document.querySelectorAll("#app-list .approw, #app-list .list-row"), function (row) {
+          row.style.display = row.textContent.toLowerCase().indexOf(q) >= 0 ? "" : "none";
+        });
+      }, 120);
     };
   }
 
