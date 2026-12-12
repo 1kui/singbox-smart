@@ -95,7 +95,7 @@ function selfCheck() {
   const mustHave = [
     "module.prop", "customize.sh", "service.sh", "post-fs-data.sh", "action.sh", "uninstall.sh",
     "bin/sing-box", "scripts/common.sh", "scripts/routing.sh", "scripts/start.sh", "scripts/stop.sh",
-    "scripts/status.sh", "scripts/restart.sh", "scripts/probe.sh", "scripts/test.sh", "scripts/update-rules.sh", "scripts/supervisor.sh", "scripts/on.sh", "scripts/off.sh", "scripts/ipdiag.sh", "scripts/appdiag.sh", "scripts/setapps.sh",
+    "scripts/status.sh", "scripts/restart.sh", "scripts/probe.sh", "scripts/test.sh", "scripts/update-rules.sh", "scripts/supervisor.sh", "scripts/on.sh", "scripts/off.sh", "scripts/ipdiag.sh", "scripts/appdiag.sh", "scripts/setapps.sh", "scripts/proxytest.sh",
     "webroot/index.html", "webroot/app.js", "webroot/gen.js", "webroot/style.css",
     "config/settings.json", "rules/geosite-cn.srs", "rules/geoip-cn.srs"
   ];
@@ -105,7 +105,7 @@ function selfCheck() {
   for (const f of ["customize.sh", "service.sh", "post-fs-data.sh", "action.sh", "uninstall.sh"]) {
     execFileSync("sh", ["-n", join(MOD, f)]);
   }
-  for (const f of ["common.sh", "routing.sh", "start.sh", "stop.sh", "status.sh", "restart.sh", "probe.sh", "test.sh", "update-rules.sh", "supervisor.sh", "on.sh", "off.sh", "ipdiag.sh", "appdiag.sh", "setapps.sh"]) {
+  for (const f of ["common.sh", "routing.sh", "start.sh", "stop.sh", "status.sh", "restart.sh", "probe.sh", "test.sh", "update-rules.sh", "supervisor.sh", "on.sh", "off.sh", "ipdiag.sh", "appdiag.sh", "setapps.sh", "proxytest.sh"]) {
     execFileSync("sh", ["-n", join(MOD, "scripts", f)]);
   }
   // json 语法

@@ -48,8 +48,8 @@ if [ -f "$LOGF" ]; then
   echo "-- 各入站连接计数 --"
   echo "tproxy-in   : $(grep -c 'inbound/tproxy\[tproxy-in\]' "$LOGF" 2>/dev/null)"
   echo "tproxy-force: $(grep -c 'inbound/tproxy\[tproxy-force\]' "$LOGF" 2>/dev/null)"
-  echo "outbound/proxy : $(grep -c 'outbound/trojan\|outbound/shadowsocks\|outbound/vless\|outbound/hysteria' "$LOGF" 2>/dev/null)"
-  echo "outbound/direct: $(grep -c 'outbound/direct' "$LOGF" 2>/dev/null)"
+  echo "经 proxy 出站 : $(grep -c "outbound/[a-z0-9]*\[proxy\]" "$LOGF" 2>/dev/null)"
+  echo "经 direct 出站: $(grep -c "outbound/[a-z0-9]*\[direct\]" "$LOGF" 2>/dev/null)"
 else
   echo "没有 sing-box.log"
 fi
