@@ -2,6 +2,9 @@
 # 一键跑全部校验（需要先 node tools/build.mjs 拿到 sing-box 二进制，或设 SB_BIN）
 set -u
 cd "$(dirname "$0")/.." || exit 1
+# 容器 /tmp 是 256MB tmpfs 且常被打满 —— 自己的临时文件一律放工作区
+export TMPDIR="$PWD/.work/tmp"
+mkdir -p "$TMPDIR"
 SB_BIN="${SB_BIN:-./.work/sing-box-1.14.9-linux-amd64/sing-box}"
 fail=0
 run() { echo; echo "########## $1"; shift; "$@" || { echo ">>> 失败: $*"; fail=1; }; }

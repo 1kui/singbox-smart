@@ -113,8 +113,15 @@ fw_up() {
   for n in $PRIVATE_NETS; do "$IPT" -t mangle -A $CH_PRE -d $n -j RETURN; done
   # 属于“强制走代理”App 的包（带第 25 位）投到另一个 tproxy 口
   _fp=$(force_port)
-  "$IPT" -t mangle -A $CH_PRE -m mark --mark $FMARK -p tcp -j TPROXY --on-port "$_fp" --tproxy-mark $MARK 2>/dev/null
-  "$IPT" -t mangle -A $CH_PRE -m mark --mark $FMARK -p udp -j TPROXY --on-port "$_fp" --tproxy-mark $MARK 2>/dev/null
+  if [ -n "$(list_uids_proxy)" ]; then
+    if "$IPT" -t mangle -A $CH_PRE -m mark --mark $FMARK -p tcp -j TPROXY --on-port "$_fp" --tproxy-mark $MARK 2>/dev/null; then
+      log "强制代理规则已装：tcp → force 口 $_fp"
+    else
+      log "!! 强制代理 tcp 规则安装失败（force 口 $_fp）"
+    fi
+    "$IPT" -t mangle -A $CH_PRE -m mark --mark $FMARK -p udp -j TPROXY --on-port "$_fp" --tproxy-mark $MARK 2>/dev/null \
+      || log "!! 强制代理 udp 规则安装失败"
+  fi
   "$IPT" -t mangle -A $CH_PRE -p tcp -j TPROXY --on-port "$_tp" --tproxy-mark $MARK || return 1
   "$IPT" -t mangle -A $CH_PRE -p udp -j TPROXY --on-port "$_tp" --tproxy-mark $MARK || return 1
   "$IPT" -t mangle -I PREROUTING -j $CH_PRE || return 1

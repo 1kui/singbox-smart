@@ -248,9 +248,11 @@
       { protocol: "dns", action: "hijack-dns" },
       { ip_is_private: true, outbound: "direct" }
     ];
-    // 按应用强制走代理：TPROXY 模式下由独立 inbound（force_port）区分，最可靠
+    // 按应用强制走代理：TPROXY 模式下由独立 inbound（force_port）区分，最可靠；
+    // 同时补一条 user_id 规则作冗余（万一 iptables 打标没生效，还有第二道保险）
     if (engine === "tproxy" && rt.app_proxy.length) {
       rules.push({ inbound: ["tproxy-force"], outbound: "proxy" });
+      rules.push({ user_id: rt.app_proxy, outbound: "proxy" });
     }
     // TUN 模式没有 iptables 可打标，只能靠 sing-box 自己按 UID 匹配
     if (engine === "tun" && (rt.app_proxy.length || rt.app_direct.length)) {
@@ -275,7 +277,8 @@
 
     cfg.route = {
       default_domain_resolver: "dns-cn",
-      find_process: engine === "tun" && (rt.app_proxy.length > 0 || rt.app_direct.length > 0),
+      // 有应用名单时才开进程反查（多几毫秒开销，但能让 user_id 规则真正生效）
+      find_process: (rt.app_proxy.length > 0 || rt.app_direct.length > 0),
       rule_set: [
         { type: "local", tag: "geosite-cn", format: "binary", path: DATA_DIR + "/rules/geosite-cn.srs" },
         { type: "local", tag: "geoip-cn", format: "binary", path: DATA_DIR + "/rules/geoip-cn.srs" }
