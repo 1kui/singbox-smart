@@ -8,7 +8,7 @@
   var DATA = G.DATA_DIR, MOD = G.MOD_DIR;
   var SETTINGS = DATA + "/settings.json";
   var CONFIG = DATA + "/config.json";
-  var ASSET_VER = "300";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
+  var ASSET_VER = "401";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
   var GENVER = 3;          // 生成器版本：配置结构一改就 +1，旧 config.json 会被自动重建
   var S = null;            // 当前 settings
   var appsLoaded = false;
@@ -174,7 +174,6 @@
     $("engine-mode").value = S.engine.mode;
     $("node-type").value = S.node.type;
     $("route-mode").value = S.routing.mode;
-    $("dns-remote").value = S.routing.dns_remote;
     $("dns-cn").value = S.routing.dns_cn;
     if ($("block-quic")) $("block-quic").checked = S.routing.block_quic !== false;
     if ($("force-proxy")) $("force-proxy").value = (S.routing.force_proxy || []).join("\n");
@@ -228,7 +227,6 @@
   /* ---------------- 保存 / 应用 ---------------- */
   function collectRoute() {
     S.routing.mode = $("route-mode").value;
-    S.routing.dns_remote = $("dns-remote").value.trim();
     S.routing.dns_cn = $("dns-cn").value.trim();
     S.routing.block_quic = $("block-quic") ? $("block-quic").checked : true;
     S.routing.udp = true;   // UDP 一律走代理（界面不再提供关闭项，关掉会让 QUIC/DNS 半残）
@@ -273,6 +271,43 @@
   }
 
   // restart=true：一次 shell 调用把「写文件 + 停 + 起」全做完（设备侧 apply.sh）
+  // 一次收集所有页面的改动（对应唯一的“保存并应用”按钮）
+  function collectAll() {
+    if ($("engine-mode")) S.engine.mode = $("engine-mode").value;
+    if ($("route-mode")) collectRoute();
+    if (appsLoaded) {
+      var ap = [], ad = [];
+      Array.prototype.forEach.call(document.querySelectorAll("#app-list select[data-uid]"), function (el) {
+        var uid = parseInt(el.dataset.uid, 10);
+        if (!uid) return;
+        if (el.value === "proxy") ap.push(uid);
+        else if (el.value === "direct") ad.push(uid);
+      });
+      S.routing.app_proxy = ap;
+      S.routing.app_direct = ad;
+      S.routing.exclude_uids = [];
+      updateAppCount();
+    }
+    return S;
+  }
+
+  // 只改「应用名单」时走这条路：写 settings.json + 刷 iptables，不重启核心
+  function applyAppsOnly() {
+    var sj = JSON.stringify(S, null, 2);
+    var base = DATA + "/.apply-settings.json";
+    var cmd = "cat > '" + base + "' <<'SBE1'\n" + sj + "\nSBE1\n" +
+              "mv -f '" + base + "' '" + SETTINGS + "'\n" +
+              "sh " + MOD + "/scripts/apply-rules.sh";
+    return exec(cmd).then(function (r) {
+      var out = String(r.out || "").trim();
+      if (r.code === 0 && out.indexOf("OK:") >= 0) { lastApply = out.split("\n").pop(); return true; }
+      // TUN 模式改名单需要重启核心：自动回退到全量 apply
+      if (/TUN/.test(out)) return apply(true);
+      toast("应用失败: " + out.slice(0, 120), 5000);
+      return false;
+    });
+  }
+
   function apply(restart) {
     return probeEngine().then(function () {
       if (restart === false) return persistOnly().catch(function (e) { toast(String(e.message || e)); return false; });
@@ -465,11 +500,6 @@
       S.autostart = $("autostart").checked;
       writeFile(SETTINGS, JSON.stringify(S, null, 2)).then(function () { toast("已保存"); });
     };
-    $("btn-save-engine").onclick = function () {
-      S.engine.mode = $("engine-mode").value;
-      var done = busy("btn-save-engine", "保存中…");
-      apply(true).then(function (ok) { done(); toast(ok ? applyMsg() : "保存失败", 3500); });
-    };
     $("btn-import").onclick = function () {
       var txt = $("link-input").value.trim();
       try {
@@ -487,78 +517,16 @@
       S.node.type = $("node-type").value;
       renderNodeFields();
     };
-    $("btn-save-node").onclick = function () {
-      var cfg;
-      try { cfg = G.buildConfig(S); } catch (e) { hint("node-hint", "配置不完整: " + e.message, "bad"); return; }
-      var server = S.node.server;
-      if (!server) { hint("node-hint", "服务器地址不能为空", "bad"); return; }
-      var done = busy("btn-save-node", "保存中…");
-      hint("node-hint", "正在应用…（通常 0.3~0.8 秒）");
-      apply(true).then(function (ok) {
-        done();
-        hint("node-hint", ok ? applyMsg() + " · " + new Date().toLocaleTimeString() : "保存失败，见上方提示", ok ? "ok" : "bad");
-      });
-    };
     $("btn-test").onclick = function () {
       hint("node-hint", "测试中…");
       exec("sh " + MOD + "/scripts/test.sh").then(function (r) {
         hint("node-hint", (r.out || r.err || "无输出").trim(), r.code === 0 ? "ok" : "bad");
       });
     };
-    $("btn-save-route").onclick = function () {
-      collectRoute();
-      var done = busy("btn-save-route", "保存中…", "route-busy");
-      hint("route-hint", "正在应用…（通常 0.3~0.8 秒）");
-      apply(true).then(function (ok) {
-        done();
-        hint("route-hint", ok ? applyMsg() + " · " + new Date().toLocaleTimeString() : "保存失败，见上方提示", ok ? "ok" : "bad");
-      });
-    };
     $("btn-update-rules").onclick = function () {
       toast("更新中…");
       exec("sh " + MOD + "/scripts/update-rules.sh").then(function (r) {
         toast(r.code === 0 ? "规则已更新" : "更新失败: " + (r.err || r.out).slice(0, 140));
-      });
-    };
-    $("btn-save-apps").onclick = function () {
-      var doneApps = busy("btn-save-apps", "保存中…");
-      var ap = [], ad = [];
-      var rows = document.querySelectorAll("#app-list .approw").length;
-      var ctrls = document.querySelectorAll("#app-list select[data-uid]").length;
-      // 旧版脚本 + 新版页面（或反之）会收集到 0 个控件 → 以前会静默把名单写成空数组
-      if (rows > 0 && ctrls === 0) {
-        doneApps();
-        hint("app-hint", "界面脚本是旧版（WebView 缓存）：已阻止写入空名单。请杀掉管理器进程后重开 WebUI（版本应为 " + ASSET_VER + "）", "bad");
-        toast("保存已阻止：脚本版本不匹配，请重开 WebUI", 5000);
-        return;
-      }
-      Array.prototype.forEach.call(document.querySelectorAll("#app-list select[data-uid]"), function (el) {
-        var uid = parseInt(el.dataset.uid, 10);
-        if (!uid) return;
-        if (el.value === "proxy") ap.push(uid);
-        else if (el.value === "direct") ad.push(uid);
-      });
-      S.routing.app_proxy = ap;
-      S.routing.app_direct = ad;
-      S.routing.exclude_uids = [];   // 旧字段清空，避免和 app_direct 重复
-      updateAppCount();
-      // 名单只影响 iptables（force 入站常驻），所以不重启核心、不断流、秒级生效
-      var sj = JSON.stringify(S, null, 2);
-      var base = DATA + "/.apply-settings.json";
-      var cmd = "cat > '" + base + "' <<'SBE1'\n" + sj + "\nSBE1\n" +
-                "mv -f '" + base + "' '" + SETTINGS + "'\n" +
-                "sh " + MOD + "/scripts/apply-rules.sh";
-      exec(cmd).then(function (r) {
-        doneApps();
-        var out = String(r.out || "").trim();
-        if (r.code === 0 && out.indexOf("OK:") >= 0) {
-          hint("app-hint", out.split("\n").pop() + " · " + new Date().toLocaleTimeString(), "ok");
-          toast("已生效（未重启核心）：走代理 " + ap.length + " / 直连 " + ad.length, 4000);
-        } else {
-          hint("app-hint", out.slice(0, 200) || "保存失败", "bad");
-          toast("保存失败，见下方红字", 5000);
-        }
-        refreshStatus();
       });
     };
     if ($("log-level")) $("log-level").onchange = function () { renderLog(); };
@@ -571,6 +539,46 @@
     $("btn-clear-log").onclick = function () {
       exec(": > '" + DATA + "/logs/sing-box.log'").then(function () { showLog(); });
     };
+    // ---------- 全局“保存并应用”（合并原来的 4 个保存按钮）----------
+    var dirtySet = {};
+    function markDirty(ev) {
+      var t = ev && ev.target;
+      var sec = (t && typeof t.closest === "function" && t.closest("#tab-apps")) ? "apps" : "full";
+      dirtySet[sec] = 1;
+      var b = $("dirtybar");
+      if (b) b.classList.add("show");
+      var dt = $("dirtytext");
+      if (dt) dt.textContent = (dirtySet.full ? "有未应用的改动" : "应用名单已改（不用重启核心）");
+    }
+    document.addEventListener("input", markDirty);
+    document.addEventListener("change", markDirty);
+
+    $("btn-apply").onclick = function () {
+      // 应用页从没打开过时不要清空已有名单
+      var rows = document.querySelectorAll("#app-list .approw").length;
+      var ctrls = document.querySelectorAll("#app-list select[data-uid]").length;
+      if (rows > 0 && ctrls === 0) {
+        toast("界面脚本与页面不匹配：请重开 WebUI（版本应为 " + ASSET_VER + "）", 5000);
+        return;
+      }
+      collectAll();
+      var onlyApps = dirtySet.apps && !dirtySet.full;
+      var done = busy("btn-apply", "应用中…", "route-busy");
+      hint("hint", onlyApps ? "正在应用名单（不重启核心）…" : "正在应用…");
+      var job = onlyApps ? applyAppsOnly() : apply(true);
+      job.then(function (ok) {
+        done();
+        dirtySet = {};
+        var b = $("dirtybar"); if (b) b.classList.remove("show");
+        if (ok) {
+          toast(applyMsg() + " · " + new Date().toLocaleTimeString(), 4000);
+          hint("hint", "已应用：" + applyMsg(), "ok");
+        } else {
+          toast("应用失败，原因见状态页红字", 5000);
+        }
+      });
+    };
+
     var searchTimer = null;
     $("app-search").oninput = function () {
       var q = this.value.toLowerCase();

@@ -62,12 +62,9 @@ else
   tun_node_ok || fail tun "找不到 /dev/tun，无法使用 TUN 模式"
 fi
 
-# IPv6 策略：默认全开（双栈 fakeip 已能让 v6 正常走代理）。
-# 历史教训：把 v6 静默丢掉会让双栈 App 等超时，表现为“十几秒才加载”。
-# 仅当用户在设置里显式写 ipv6=false 时才整栈禁用（不推荐，仅救急用）。
-if [ "$(jget "$SETTINGS" ipv6)" = "false" ] && [ "$(sget_keep_v6 2>/dev/null)" != "1" ]; then
-  ipv6_down; IPV6_OFF=1; : > "$RUNDIR/ipv6_off"
-fi
+# IPv6：一律全开。双栈 fakeip 已让 v6 正常走代理；
+# 历史教训：把 v6 静默丢弃会让双栈 App 等超时（“十几秒才加载”的元凶）。
+# 需要救急禁用时手动跑：sysctl -w net.ipv6.conf.all.disable_ipv6=1
 
 # 启动 sing-box（root 运行；日志走配置文件 output）
 # setsid 起独立会话：避免 WebUI 那侧的 shell 退出后把子进程一起带走

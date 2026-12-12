@@ -12,7 +12,13 @@ echo "kernel=$(uname -r)"
 echo "version=$_ver"
 # 端口状态只探一次（每次探测都要读 /proc/net/tcp*）
 _open=0
-sb_port_open "$(tproxy_port)" && _open=1
+_is_tun=0
+grep -q type[[:space:]]*:[[:space:]]*tun "$CONF" 2>/dev/null && _is_tun=1
+if [ "$_is_tun" = 1 ]; then
+  ip link show 2>/dev/null | grep -q "tun" && _open=1     # TUN 模式看网卡而不是端口
+else
+  sb_port_open "$(tproxy_port)" && _open=1
+fi
 if [ -n "$p" ]; then
   echo "running=1"
   echo "pid=$p"
@@ -24,7 +30,11 @@ else
   echo "running=0"
   echo "pid="
 fi
-if [ "$_open" = 1 ]; then echo "port=$(tproxy_port)/open"; else echo "port=$(tproxy_port)/closed"; fi
+if [ "$_is_tun" = 1 ]; then
+  if [ "$_open" = 1 ]; then echo "port=tun/open"; else echo "port=tun/closed"; fi
+else
+  if [ "$_open" = 1 ]; then echo "port=$(tproxy_port)/open"; else echo "port=$(tproxy_port)/closed"; fi
+fi
 if [ -f "$STATE" ]; then
   grep -v -e '^running=' -e '^pid=' "$STATE"
 fi

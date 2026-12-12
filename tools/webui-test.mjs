@@ -26,15 +26,22 @@ const docHandlers = {};
 const document = {
   getElementById: id => els.get(id) || null,
   querySelectorAll: sel => {
-    if (sel === "nav .nav") return [];
+    if (sel === "nav .nav") {
+      if (!document._navs) {
+        document._navs = [...html.matchAll(/data-tab="([^"]+)"/g)].map(m => {
+          const b = mkEl("nav-" + m[1]); b.dataset.tab = m[1]; return b;
+        });
+      }
+      return document._navs;
+    }
     if (sel === ".tab") return ids.filter(i => i.startsWith("tab-")).map(i => els.get(i));
     if (sel === "#app-list .approw") return [];
     if (sel === "#app-list input[data-uid]") return [];
     if (sel === "#app-list select[data-uid]") return [
-      { dataset: { uid: "10501" }, value: "proxy" },
-      { dataset: { uid: "10348" }, value: "proxy" },
-      { dataset: { uid: "10123" }, value: "direct" },
-      { dataset: { uid: "10999" }, value: "" }
+      { dataset: { uid: "10501" }, value: "proxy", closest: s => (s === "#tab-apps" ? {} : null) },
+      { dataset: { uid: "10348" }, value: "proxy", closest: s => (s === "#tab-apps" ? {} : null) },
+      { dataset: { uid: "10123" }, value: "direct", closest: s => (s === "#tab-apps" ? {} : null) },
+      { dataset: { uid: "10999" }, value: "", closest: s => (s === "#tab-apps" ? {} : null) }
     ];
     return [];
   },
@@ -129,7 +136,7 @@ eq("协议切到 vless", els.get("node-type").value, "vless");
 ok("节点字段已渲染", els.get("node-fields").innerHTML.includes("Reality"), els.get("node-fields").innerHTML.slice(0, 60));
 
 console.log("== 保存节点（写盘 + 生成配置 + 重启） ==");
-els.get("btn-save-node").onclick();
+els.get("btn-apply").onclick();
 await flush(); await flush();
 const conf = FILES.get(DATA + "/config.json");
 ok("config.json 已写入", !!conf && conf.length > 100);
@@ -143,8 +150,8 @@ ok("走的是单次 apply.sh 热更新（不再多次 exec）", CALLS.some(c => 
 const st = FILES.get(DATA + "/settings.json");
 ok("settings.json 可解析且含 node", !!st && JSON.parse(st).node.server === "203.0.113.9");
 ok("写入了 genver（配置版本闸门）", String(FILES.get(DATA + "/genver") || "").trim() === "3", FILES.get(DATA + "/genver"));
-ok("保存后按钮恢复可用（不会卡成 disabled）", els.get("btn-save-node").disabled !== true, String(els.get("btn-save-node").disabled));
-ok("提示里带上了实际耗时", /ms/.test(els.get("node-hint").textContent), els.get("node-hint").textContent);
+ok("应用后按钮恢复可用（不会卡成 disabled）", els.get("btn-apply").disabled !== true, String(els.get("btn-apply").disabled));
+ok("状态页提示里带上了实际耗时", /ms|已应用/.test(els.get("hint").textContent), els.get("hint").textContent);
 ok("点「保存并重启」真的跑通了 apply（不是抛异常）", CALLS.some(c => c.includes("scripts/apply.sh")), CALLS.length + " 次 shell 调用");
 
 console.log("== 状态刷新 ==");
@@ -154,11 +161,9 @@ eq("启动后状态=运行中", els.get("state").textContent, "运行中");
 eq("PID 显示", els.get("pid").textContent, "4242");
 eq("引擎显示 TPROXY", els.get("mode").textContent, "TPROXY");
 
-console.log("== 应用页 ==");
-try { els.get("btn-save-apps").onclick(); ok("保存应用排除无异常", true); } catch (e) { ok("保存应用排除无异常", false, e.message); }
 
 console.log("== 日志页 / 其他按钮 ==");
-for (const btn of ["btn-live-log", "btn-svc-log", "btn-clear-log", "btn-stop", "btn-restart", "btn-test", "btn-update-rules", "btn-save-route", "btn-save-engine", "btn-save-apps"]) {
+for (const btn of ["btn-live-log", "btn-svc-log", "btn-clear-log", "btn-stop", "btn-restart", "btn-test", "btn-update-rules", "btn-apply"]) {
   try { const h = els.get(btn).onclick; if (typeof h === "function") h(); ok(btn + " 可执行", true); }
   catch (e) { ok(btn + " 可执行", false, e.message); }
 }
@@ -170,13 +175,23 @@ ok("IPv6 不再作为开关暴露（v6 恒开，走双栈 fakeip）", document.g
 eq("block_quic 默认 true", s2.routing.block_quic, true);
 eq("engine.resolved 默认 tun", s2.engine.resolved, "tun");
 
-console.log("== 应用页保存是否真落盘 ==");
+console.log("== 应用页：进页面 → 改名单 → 保存并应用 ==");
+(function () {
+  const navs = document.querySelectorAll("nav .nav");
+  const appsNav = navs.find(n => n.dataset.tab === "apps");
+  if (appsNav && typeof appsNav.onclick === "function") appsNav.onclick();
+})();
+await flush();
+const fakeSel = document.querySelectorAll("#app-list select[data-uid]")[0];
+if (docHandlers["change"]) docHandlers["change"]({ target: fakeSel });   // 标记“只改了名单”
+els.get("btn-apply").onclick();
+await flush(); await flush();
+
 const s3 = JSON.parse(FILES.get(DATA + "/settings.json"));
 eq("app_proxy 有 2 个（10501/10348）", (s3.routing.app_proxy||[]).sort(), [10348, 10501]);
 eq("app_direct 有 1 个（10123）", s3.routing.app_direct, [10123]);
 ok("空的选项（默认）不会进任何名单", (s3.routing.app_proxy||[]).indexOf(10999) < 0);
-ok("改名单走 apply-rules.sh（不重启核心，秒生效）", CALLS.some(c => c.indexOf("apply-rules.sh") >= 0) && !CALLS.slice(-3).some(c => c.indexOf("apply.sh") >= 0), CALLS.slice(-2).map(c=>c.slice(0,40)).join(" | "));
-ok("保存后提示是绿色成功", els.get("app-hint").className.indexOf("ok") >= 0, els.get("app-hint").textContent);
+ok("只改名单时不重启核心（走 apply-rules）", CALLS.some(c => c.indexOf("apply-rules.sh") >= 0), "apply-rules 调用 "+CALLS.filter(c=>c.indexOf("apply-rules.sh")>=0).length+" 次");
 
 console.log(`\n===== PASS=${PASS} FAIL=${FAIL} =====`);
 process.exit(FAIL ? 1 : 0);

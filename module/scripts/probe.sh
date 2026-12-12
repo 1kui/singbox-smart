@@ -5,8 +5,8 @@
 tk=0; tn=0
 has_tproxy && tk=1
 tun_node_ok && tn=1
-rec=tproxy
-[ "$tk" = 0 ] && [ "$tn" = 1 ] && rec=tun
+rec=tun                        # 默认推荐 TUN：实测 App 兼容性最好
+[ "$tn" = 0 ] && [ "$tk" = 1 ] && rec=tproxy
 echo "tproxy=$tk"
 echo "tun=$tn"
 echo "recommend=$rec"

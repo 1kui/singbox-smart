@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="sb-asset-ver" content="300">
 <title>sing-box 智能分流</title>
-<link rel="stylesheet" href="style.css?v=300">
+<link rel="stylesheet" href="style.css?v=401">
 </head>
 <body>
 
@@ -54,7 +54,6 @@
           </select>
         </div>
         <div class="hint">改引擎会重启核心；日常不用动。</div>
-        <div class="btn-row"><button id="btn-save-engine" class="btn primary">保存并重启</button></div>
       </div>
     </div>
 
@@ -79,7 +78,6 @@
         </div>
         <div id="node-fields"></div>
         <div class="btn-row">
-          <button id="btn-save-node" class="btn primary">保存并重启</button>
           <button id="btn-test" class="btn">测试连通</button>
         </div>
         <div id="node-hint" class="hint" data-base="hint"></div>
@@ -110,10 +108,6 @@
           </select>
         </div>
         <div class="field">
-          <label>代理侧 DNS</label>
-          <input id="dns-remote" placeholder="https://1.1.1.1/dns-query">
-        </div>
-        <div class="field">
           <label>国内 DNS</label>
           <input id="dns-cn" placeholder="223.5.5.5">
         </div>
@@ -133,7 +127,6 @@
         <textarea id="force-proxy" rows="3" placeholder="google.com&#10;*.youtube.com&#10;1.1.1.1"></textarea>
         <label class="hint" style="display:block;margin-top:12px;color:var(--fg-dim)">强制直连</label>
         <textarea id="force-direct" rows="3" placeholder="example.cn&#10;223.5.5.5/32"></textarea>
-        <div class="btn-row"><button id="btn-save-route" class="btn primary">保存并重启</button></div>
         <div id="route-hint" class="hint" data-base="hint"></div>
         <div id="route-busy" class="busybar"><i></i></div>
       </div>
@@ -162,7 +155,6 @@
         </div>
         <input id="app-search" placeholder="搜索应用名或包名" autocomplete="off" style="width:100%;margin-top:10px">
         <div id="app-list" class="list"><div class="empty">正在读取应用列表…</div></div>
-        <div class="btn-row"><button id="btn-save-apps" class="btn primary">保存（立即生效）</button></div>
         <div id="app-hint" class="hint" data-base="hint"></div>
       </div>
     </div>
@@ -200,11 +192,16 @@
   <button class="nav" data-tab="log"><span class="ico">≡</span>日志</button>
 </nav>
 
+<div id="dirtybar" class="dirtybar">
+  <span id="dirtytext">有未应用的改动</span>
+  <button id="btn-apply" class="btn primary">保存并应用</button>
+</div>
+
 <div id="toast" class="toast"></div>
 
-<script>window.SB_PAGE_VER = "300";</script>
-<script src="gen.js?v=300"></script>
-<script src="link.js?v=300"></script>
-<script src="app.js?v=300"></script>
+<script>window.SB_PAGE_VER = "401";</script>
+<script src="gen.js?v=401"></script>
+<script src="link.js?v=401"></script>
+<script src="app.js?v=401"></script>
 </body>
 </html>
