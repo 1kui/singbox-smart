@@ -35,6 +35,20 @@ if [ "$_is_tun" = 1 ]; then
 else
   if [ "$_open" = 1 ]; then echo "port=$(tproxy_port)/open"; else echo "port=$(tproxy_port)/closed"; fi
 fi
+# 资源占用与运行时长（学 box4magisk 的 status）
+if [ -n "$p" ] && [ -r "/proc/$p/status" ]; then
+  _mem=$(awk '/^VmRSS:/{print $2}' "/proc/$p/status" 2>/dev/null)
+  [ -n "$_mem" ] && echo "mem=$(( _mem / 1024 ))MB"
+  _st=$(awk '{print $22}' "/proc/$p/stat" 2>/dev/null)
+  _up=$(awk '{print int($1)}' /proc/uptime 2>/dev/null)
+  _hz=$(getconf CLK_TCK 2>/dev/null); [ -n "$_hz" ] || _hz=100
+  if [ -n "$_st" ] && [ -n "$_up" ]; then
+    _el=$(( _up - _st / _hz )); [ "$_el" -lt 0 ] && _el=0
+    if [ "$_el" -ge 3600 ]; then echo "uptime=$(( _el / 3600 ))h"
+    elif [ "$_el" -ge 60 ]; then echo "uptime=$(( _el / 60 ))m"
+    else echo "uptime="$_el"s"; fi
+  fi
+fi
 if [ -f "$STATE" ]; then
   grep -v -e '^running=' -e '^pid=' "$STATE"
 fi

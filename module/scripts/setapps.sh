@@ -10,10 +10,22 @@
 
 ACT=$1; shift 2>/dev/null
 
+# 包名 → uid（读 /data/system/packages.list，纯 shell，不依赖 WebView）
+resolve_uid() {
+  case "$1" in *[!A-Za-z0-9._]*) echo ""; return 1 ;; esac
+  awk -v p="$1" '$1==p {print $2; exit}' /data/system/packages.list 2>/dev/null
+}
+
 arr_str() {
   _out=""
   for u in "$@"; do
-    case "$u" in ''|*[!0-9]*) echo "跳过非法 uid: $u" >&2; continue ;; esac
+    case "$u" in
+      ''|*[!0-9]*)
+        _ru=$(resolve_uid "$u")
+        if [ -z "$_ru" ]; then echo "跳过（既不是 uid 也找不到包名）: $u" >&2; continue; fi
+        echo "包名 $u → uid $_ru" >&2
+        u=$_ru ;;
+    esac
     _out="${_out:+$_out, }$u"
   done
   echo "$_out"

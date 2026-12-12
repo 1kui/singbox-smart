@@ -144,6 +144,12 @@ fw_up() {
     case "$u" in ''|*[!0-9]*) continue ;; esac
     "$IPT" -t mangle -A $CH_OUT -m owner --uid-owner "$u" -j MARK --set-xmark $FULLMARK
   done
+  # 动态把本机所有 IPv4 加进 bypass（学 box4magisk 的 net.inotify）：
+  # 否则「本机IP → 本机IP」的流量会回到 tproxy 自己打环，换网后表现为断网
+  for n in $(ip -4 addr show 2>/dev/null | sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | grep -v '^127\.'); do
+    "$IPT" -t mangle -A $CH_OUT -d "$n" -j RETURN 2>/dev/null
+    "$IPT" -t mangle -A $CH_PRE -d "$n" -j RETURN 2>/dev/null
+  done
   for n in $PRIVATE_NETS; do "$IPT" -t mangle -A $CH_OUT -d $n -j RETURN; done
   "$IPT" -t mangle -A $CH_OUT -j MARK --set-xmark $MARK || return 1   # 0x1000000/0x1000000：只置位
   "$IPT" -t mangle -I OUTPUT -j $CH_OUT || return 1

@@ -108,6 +108,7 @@ echo "$PID" > "$PIDF"
 # 崩溃自愈交给 supervisor（supervisor.sh），这里不再另起看门狗
 log "watchdog pid=$(cat "$RUNDIR/watchdog.pid" 2>/dev/null)"
 "$BIN" version 2>/dev/null | head -1 | sed 's/sing-box version //' > "$DATA_DIR/version.txt" 2>/dev/null
+ensure_netwatch >/dev/null 2>&1 && log "netwatch 已在线"
 log "启动成功 pid=$PID engine=$ENGINE"
 echo "OK: started pid=$PID engine=$ENGINE"
 drop_lock

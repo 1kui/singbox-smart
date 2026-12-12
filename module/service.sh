@@ -13,6 +13,10 @@ sleep 3
 
 # 1) 先确保守护进程在线（init 血统的子进程，面具 App 关掉也不受影响）
 if ensure_supervisor; then log "supervisor 已在线 pid=$(sup_pid)"; else log "supervisor 启动失败"; fi
+# 网络切换监听（换 Wi-Fi/流量后自动重建 bypass 规则）
+if ensure_netwatch; then log "netwatch 已在线 pid=$(netwatch_pid)"; else log "netwatch 启动失败（降级：无换网自动重刷）"; fi
+# 网络切换监听（换 Wi-Fi/流量后自动重建 bypass 规则）
+if ensure_netwatch; then log "netwatch 已在线 pid=$(netwatch_pid)"; else log "netwatch 启动失败（降级：无换网自动重刷）"; fi
 
 # 2) 自启开关：关掉就把用户意图置 0（守护会负责收工）
 if [ "$(jget "$SETTINGS" autostart)" = "false" ]; then

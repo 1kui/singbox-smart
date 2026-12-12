@@ -8,7 +8,7 @@
   var DATA = G.DATA_DIR, MOD = G.MOD_DIR;
   var SETTINGS = DATA + "/settings.json";
   var CONFIG = DATA + "/config.json";
-  var ASSET_VER = "401";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
+  var ASSET_VER = "402";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
   var GENVER = 3;          // 生成器版本：配置结构一改就 +1，旧 config.json 会被自动重建
   var S = null;            // 当前 settings
   var appsLoaded = false;
@@ -363,6 +363,8 @@
       if (st.note) hint("hint", st.note, "");
       $("kver").textContent = st.kernel || "-";
       $("sbver").textContent = st.version || "-";
+      if ($("mem")) $("mem").textContent = st.mem || "-";
+      if ($("uptime")) $("uptime").textContent = st.uptime || "-";
       $("sub").textContent = (on ? "运行中 · " : "已停止 · ") + (st.engine || "") +
         (st.node ? " · " + st.node : "");
       hint("hint", st.err || "", st.err ? "bad" : "");

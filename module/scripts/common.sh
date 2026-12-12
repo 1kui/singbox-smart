@@ -118,6 +118,45 @@ EOF
   return 1
 }
 
+# netwatch：网络切换监听（学 box4magisk 的 net.inotify）
+netwatch_pid() {
+  [ -f "$RUNDIR/netwatch.pid" ] || return 1
+  _np=$(cat "$RUNDIR/netwatch.pid" 2>/dev/null | tr -d ' \t\r\n')
+  [ -n "$_np" ] && kill -0 "$_np" 2>/dev/null && { echo "$_np"; return 0; }
+  return 1
+}
+
+ensure_netwatch() {
+  [ -n "$(netwatch_pid)" ] && return 0
+  [ -f "$MODDIR/scripts/netwatch.sh" ] || return 1
+  nohup sh "$MODDIR/scripts/netwatch.sh" >/dev/null 2>&1 &
+  i=0
+  while [ $i -lt 10 ]; do
+    sleep 1
+    [ -n "$(netwatch_pid)" ] && return 0
+    i=$((i+1))
+  done
+  return 1
+}
+
+# netwatch：网络切换监听（学 box4magisk 的 net.inotify）
+netwatch_pid() {
+  [ -f "$RUNDIR/netwatch.pid" ] || return 1
+  _np=$(cat "$RUNDIR/netwatch.pid" 2>/dev/null | tr -d ' 	
+')
+  [ -n "$_np" ] && kill -0 "$_np" 2>/dev/null && { echo "$_np"; return 0; }
+  return 1
+}
+
+ensure_netwatch() {
+  [ -n "$(netwatch_pid)" ] && return 0
+  [ -f "$MODDIR/scripts/netwatch.sh" ] || return 1
+  nohup sh "$MODDIR/scripts/netwatch.sh" >/dev/null 2>&1 &
+  i=0
+  while [ $i -lt 10 ]; do sleep 1; [ -n "$(netwatch_pid)" ] && return 0; i=$((i+1)); done
+  return 1
+}
+
 ensure_supervisor() {
   [ -n "$(sup_pid)" ] && return 0
   if command -v setsid >/dev/null 2>&1; then
