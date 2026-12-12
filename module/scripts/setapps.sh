@@ -74,5 +74,16 @@ case "$ACT" in
   *) echo "用法: setapps.sh show|proxy <uid...>|direct <uid...>|clear proxy|direct"; exit 1 ;;
 esac
 echo
-# 热生效：只重刷 iptables，不重启核心（force 入站是常驻的，不需要改配置）
-sh /data/adb/modules/singbox-smart/scripts/apply-rules.sh
+# 1) 旧配置可能没有 force 入站（v0.2.6 之前生成的）→ 纯 shell 补上，改完自带 check 校验
+if [ -n "$(list_uids_key app_proxy)" ] && ! grep -q '"tag"[[:space:]]*:[[:space:]]*"tproxy-force"' "$CONF" 2>/dev/null; then
+  echo "配置里还没有 force 入站，先补上…"
+  if sh "$MODDIR/scripts/patch-config-force.sh"; then
+    echo "需要重启核心一次让新入站生效…"
+    sh "$MODDIR/scripts/restart.sh" >/dev/null 2>&1
+  else
+    echo "补配置失败，未改动规则"
+    exit 1
+  fi
+fi
+# 2) 热刷新 iptables（不重启核心）
+sh "$MODDIR/scripts/apply-rules.sh"

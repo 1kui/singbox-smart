@@ -40,6 +40,12 @@ if [ "$GV" != "3" ]; then
   fail "-" "配置由旧版本生成（genver=${GV:-无}）：打开 WebUI 会自动重建，或点一次「保存」"
 fi
 
+# 自愈：名单非空但配置缺 force 入站（旧配置）→ 启动前自动补上
+if [ -n "$(list_uids_key app_proxy)" ] && ! grep -q '"tag"[[:space:]]*:[[:space:]]*"tproxy-force"' "$CONF" 2>/dev/null; then
+  log "start: 名单非空但配置缺 force 入站，自动补"
+  sh "$MODDIR/scripts/patch-config-force.sh" >>"$SERVICELOG" 2>&1
+fi
+
 # 配置里的入站类型决定引擎
 ENGINE=tproxy
 grep -q '"type"[[:space:]]*:[[:space:]]*"tun"' "$CONF" && ENGINE=tun
