@@ -15,7 +15,9 @@ echo
 echo "===== 2. 生成的 config.json 里有没有 force 入站 ====="
 if [ -f "$CONF" ]; then
   echo "inbound 类型/端口："
-  grep -o '"type"[^,]*\|"tag"[^,]*\|"listen_port"[^,]*' "$CONF" | paste - - - 2>/dev/null | grep -i "tproxy\|tun" | head -6
+  # 注意：toybox 的 grep 不支持 GNU 的 \| ，也没有 paste —— 只做精确前缀匹配
+  grep -o -e '"tag": "tproxy[^"]*"' -e '"tag": "tun[^"]*"' "$CONF" 2>/dev/null | head -4
+  grep -o -e '"listen_port": [0-9]*' "$CONF" 2>/dev/null | head -4
   if grep -q 'tproxy-force' "$CONF"; then echo "✅ 有 tproxy-force 入站"; else echo "❌ 没有 tproxy-force 入站 → 名单没进配置（保存时没勾上/没写入）"; fi
   if grep -q '"inbound"[[:space:]]*:[[:space:]]*\[[^]]*tproxy-force' "$CONF"; then echo "✅ 有 inbound=tproxy-force → proxy 的路由规则"; else echo "❌ 缺 inbound 路由规则"; fi
   echo "当前 force 端口=$(force_port) 主端口=$(tproxy_port)"

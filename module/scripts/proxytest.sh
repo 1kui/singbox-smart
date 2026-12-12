@@ -47,6 +47,6 @@ echo "=== 4. 最近 20 条出站记录（按 tag 统计）==="
 if [ -f "$LOGF" ]; then
   echo "经 proxy 出站: $(grep -c 'outbound/[a-z0-9]*\[proxy\]' "$LOGF" 2>/dev/null)"
   echo "经 direct 出站: $(grep -c 'outbound/[a-z0-9]*\[direct\]' "$LOGF" 2>/dev/null)"
-  echo "被拒绝(reject): $(grep -c 'rejected\|blocked' "$LOGF" 2>/dev/null)"
+  echo "被拒绝(reject): $(grep -c -e rejected -e blocked "$LOGF" 2>/dev/null)"
   grep -E 'outbound/[a-z0-9]+\[proxy\]' "$LOGF" 2>/dev/null | tail -5
 fi

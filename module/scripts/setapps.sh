@@ -40,13 +40,17 @@ write_key() {
     }
   ' "$SETTINGS" > "$_tmp" || return 1
   # 校验：必须仍是合法结构（3 个键都在）
-  _c=$(grep -c '"app_proxy"\|"app_direct"\|"exclude_uids"' "$_tmp" 2>/dev/null)
+  # 注意：toybox grep 不支持 GNU 的 'a\|b\|c'，必须用多个 -e
+  _c=$(grep -c -e '"app_proxy"' -e '"app_direct"' -e '"exclude_uids"' "$_tmp" 2>/dev/null)
+  case "$_c" in ''|*[!0-9]*) _c=0 ;; esac
   if [ "$_c" -lt 3 ]; then
-    log "setapps: 改写后结构异常，已放弃"
+    log "setapps: 改写后结构异常(命中 $_c/3)，已放弃"
+    echo "ERR: 改写失败（结构校验 $_c/3），原文件未改动；详情见 $SERVICELOG"
     rm -f "$_tmp"; return 1
   fi
   mv -f "$_tmp" "$SETTINGS"
   touch "$SETTINGS"     # 让 WebUI 下次打开能发现“settings 比 config 新”
+  log "setapps: 已写入 $_k=[$_v]"
   return 0
 }
 
