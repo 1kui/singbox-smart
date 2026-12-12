@@ -25,6 +25,11 @@ PORT_API=17892
 mkdir -p "$RUNDIR" "$LOGDIR" 2>/dev/null
 
 # ---------- 工具 --------------------------------------------------
+# 亚秒级 sleep：不同 toybox 精度不同，探测一次（不足 0.05s 就退回 1s）
+if sleep 0.05 2>/dev/null; then SLF=0.05; SLW=0.2; else SLF=1; SLW=1; fi
+_sl()  { sleep "$SLF"; }   # 精细等待（探测核心就绪）
+_slw() { sleep "$SLW"; }   # 守护轮询间隔
+
 # 找一个可用的 busybox（KernelSU/SukiSU 自带；否则用系统 toybox）
 BB=""
 for p in /data/adb/ksu/bin/busybox /data/adb/ksud/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/busybox busybox; do
@@ -61,11 +66,17 @@ sb_pid() {
     p=$(cat "$PIDF" 2>/dev/null | tr -d ' \t\r\n')
     if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "$p"; return 0; fi
   fi
-  # 按 cmdline 找（不依赖 procps）
+  # 按 cmdline 找（不依赖 procps）。
+  # 只认 argv[0] / argv[1] —— 绝不能“命令里出现这个路径就算”，否则会把
+  # 任何恰好提到该路径的 shell（WebUI 自己的、用户的 su -c）当成核心杀掉。
   for d in /proc/[0-9]*; do
     [ -r "$d/cmdline" ] || continue
-    _c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
-    case "$_c" in *"bin/sing-box"*) echo "${d#/proc/}"; return 0 ;; esac
+    _args=$(tr '\0' '\n' < "$d/cmdline" 2>/dev/null | head -2)
+    while IFS= read -r _a; do
+      case "$_a" in "$BIN"|*/bin/sing-box) echo "${d#/proc/}"; return 0 ;; esac
+    done <<EOF
+$_args
+EOF
   done
   # 最后兜底：名字完全一致的进程（toybox pidof）
   _pp=$(pidof sing-box 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+$' | head -1)
@@ -94,11 +105,15 @@ sup_pid() {
   [ -f "$RUNDIR/supervisor.pid" ] || return 1
   _sp=$(cat "$RUNDIR/supervisor.pid" 2>/dev/null | tr -d ' \t\r\n')
   [ -n "$_sp" ] && kill -0 "$_sp" 2>/dev/null && { echo "$_sp"; return 0; }
-  # pid 文件失效时按 cmdline 找
+  # pid 文件失效时按 argv 找（同样只认 argv[0]/argv[1]，避免误杀）
   for d in /proc/[0-9]*; do
     [ -r "$d/cmdline" ] || continue
-    _c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
-    case "$_c" in *scripts/supervisor.sh*) echo "${d#/proc/}"; return 0 ;; esac
+    _args=$(tr '\0' '\n' < "$d/cmdline" 2>/dev/null | head -2)
+    while IFS= read -r _a; do
+      case "$_a" in */scripts/supervisor.sh) echo "${d#/proc/}"; return 0 ;; esac
+    done <<EOF
+$_args
+EOF
   done
   return 1
 }

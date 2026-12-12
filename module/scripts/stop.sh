@@ -14,8 +14,8 @@ fi
 if [ -n "$p" ]; then
   kill "$p" 2>/dev/null
   i=0
-  while [ $i -lt 10 ] && kill -0 "$p" 2>/dev/null; do sleep 1; i=$((i+1)); done
-  kill -9 "$p" 2>/dev/null
+  while [ $i -lt 40 ] && kill -0 "$p" 2>/dev/null; do _sl; i=$((i+1)); done   # 最多等 2s
+  kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null
   log "已停止 pid=$p"
 fi
 rm -f "$PIDF"

@@ -43,5 +43,5 @@ while :; do
       sh "$MODDIR/scripts/stop.sh" >>"$SERVICELOG" 2>&1
     fi
   fi
-  sleep 2   # 2 秒一轮：WebUI 点开/关时的体感延迟就来自这里
+  _slw   # 0.2 秒一轮：WebUI 点开/关到生效的延迟就来自这里
 done

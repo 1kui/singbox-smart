@@ -57,6 +57,11 @@
     n.className = "hint" + (cls ? " " + cls : "");
   }
   // 忙碌态：按钮禁用+改文案+进度条，避免“点了没反应”的错觉
+  function applyMsg() {
+    var s = String(lastApply || "已保存并重启");
+    return s.replace(/^OK:\s*/, "");
+  }
+
   function busy(btn, label, barId) {
     var el = typeof btn === "string" ? $(btn) : btn;
     var old = el ? el.textContent : "";
@@ -214,7 +219,7 @@
   }
 
   function probeEngine() {
-    if (S.engine.mode !== "auto") return Promise.resolve();
+    if (S.engine.mode !== "auto" || S.engine.resolved) return Promise.resolve();
     return exec("sh " + MOD + "/scripts/probe.sh").then(function (r) {
       var rec = "";
       (r.out || "").split("\n").forEach(function (ln) {
@@ -230,31 +235,50 @@
     return String(el.value || "").split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
   }
 
-  function apply(restart) {
-    return probeEngine().then(function () {
-      var cfg;
-      try { cfg = G.buildConfig(S); } catch (e) { toast("配置生成失败: " + e.message); return false; }
+  var lastApply = "";
+
+  // restart=false：只把文件写下去（用于升级后自动重建配置，不动核心）
+  function persistOnly() {
+    var cfg;
+    try { cfg = G.buildConfig(S); } catch (e) { return Promise.reject(new Error("配置生成失败: " + e.message)); }
     return writeFile(SETTINGS, JSON.stringify(S, null, 2))
       .then(function (ok) { if (!ok) throw new Error("写 settings.json 失败"); return writeFile(CONFIG, JSON.stringify(cfg, null, 2)); })
       .then(function (ok) { if (!ok) throw new Error("写 config.json 失败"); return writeFile(DATA + "/genver", String(GENVER)); })
       .then(function () {
-        // 回读校验：写进去的必须是能被 JSON.parse 的完整配置
         return readFile(CONFIG).then(function (txt) {
-          if (!txt) throw new Error("config.json 回读为空（写入失败）");
+          if (!txt) throw new Error("config.json 回读为空");
           var parsed = JSON.parse(txt);
           if (!parsed.inbounds || !parsed.outbounds) throw new Error("config.json 结构不完整");
           return true;
         });
-      })
-      .then(function () {
-        if (!restart) return true;
-        return exec("sh " + MOD + "/scripts/restart.sh").then(function (r) {
-          if (r.code !== 0) { toast("重启失败: " + (r.err || r.out).slice(0, 120)); return false; }
-          toast("已应用并重启");
-          return refreshStatus();
-        });
-      })
-        .catch(function (e) { toast(String(e.message || e)); return false; });
+      });
+  }
+
+  // restart=true：一次 shell 调用把「写文件 + 停 + 起」全做完（设备侧 apply.sh）
+  function apply(restart) {
+    return probeEngine().then(function () {
+      if (restart === false) return persistOnly().catch(function (e) { toast(String(e.message || e)); return false; });
+
+      var cfg;
+      try { cfg = G.buildConfig(S); } catch (e) { toast("配置生成失败: " + e.message); return false; }
+      var sj = JSON.stringify(S, null, 2), cj = JSON.stringify(cfg, null, 2);
+      if (sj.indexOf("\nSBE1") >= 0 || cj.indexOf("\nSBE2") >= 0) { toast("内容含保留标记，保存中止"); return false; }
+
+      var base = DATA + "/.apply-";
+      var cmd =
+        "cat > '" + base + "settings.json' <<'SBE1'\n" + sj + "\nSBE1\n" +
+        "cat > '" + base + "config.json' <<'SBE2'\n" + cj + "\nSBE2\n" +
+        "sh " + MOD + "/scripts/apply.sh '" + base + "settings.json' '" + base + "config.json'";
+
+      return exec(cmd).then(function (r) {
+        var out = String(r.out || "").trim();
+        if (r.code === 0 && out.indexOf("OK:") >= 0) {
+          lastApply = out.split("\n").pop();
+          return true;
+        }
+        toast("保存失败: " + (out || r.err || "无输出").slice(0, 140), 5000);
+        return false;
+      });
     });
   }
 
@@ -377,7 +401,7 @@
 
     $("btn-start").onclick = function () {
       var done = busy("btn-start", "启动中…");
-      toast("启动中…（最多等 15 秒）");
+      toast("启动中…");
       exec("sh " + MOD + "/scripts/on.sh").then(function (r) {
         done();
         toast(r.code === 0 ? "已启动" : "启动失败: " + (r.err || r.out).slice(0, 140), 4000);
@@ -390,7 +414,7 @@
     };
     $("btn-restart").onclick = function () {
       var done = busy("btn-restart", "重启中…");
-      toast("重启中…（约 5~15 秒）", 4000);
+      toast("重启中…", 3000);
       exec("sh " + MOD + "/scripts/restart.sh").then(function (r) {
         done();
         toast(r.code === 0 ? "已重启" : "失败: " + (r.err || r.out).slice(0, 140), 4000);
@@ -404,7 +428,7 @@
     $("btn-save-engine").onclick = function () {
       S.engine.mode = $("engine-mode").value;
       var done = busy("btn-save-engine", "保存中…");
-      apply(true).then(function (ok) { done(); toast(ok ? "已保存并重启" : "保存失败", 3500); });
+      apply(true).then(function (ok) { done(); toast(ok ? applyMsg() : "保存失败", 3500); });
     };
     $("btn-import").onclick = function () {
       var txt = $("link-input").value.trim();
@@ -429,10 +453,10 @@
       var server = S.node.server;
       if (!server) { hint("node-hint", "服务器地址不能为空", "bad"); return; }
       var done = busy("btn-save-node", "保存中…");
-      hint("node-hint", "正在写入配置并重启核心…（约 5~15 秒）");
+      hint("node-hint", "正在应用…（通常 0.3~0.8 秒）");
       apply(true).then(function (ok) {
         done();
-        hint("node-hint", ok ? "已保存并重启 · " + new Date().toLocaleTimeString() : "保存失败，见上方提示", ok ? "ok" : "bad");
+        hint("node-hint", ok ? applyMsg() + " · " + new Date().toLocaleTimeString() : "保存失败，见上方提示", ok ? "ok" : "bad");
       });
     };
     $("btn-test").onclick = function () {
@@ -444,10 +468,10 @@
     $("btn-save-route").onclick = function () {
       collectRoute();
       var done = busy("btn-save-route", "保存中…", "route-busy");
-      hint("route-hint", "正在写入配置并重启核心…（约 5~15 秒，期间网络会瞬断）");
+      hint("route-hint", "正在应用…（通常 0.3~0.8 秒）");
       apply(true).then(function (ok) {
         done();
-        hint("route-hint", ok ? "已保存并重启 · " + new Date().toLocaleTimeString() : "保存失败，见上方提示", ok ? "ok" : "bad");
+        hint("route-hint", ok ? applyMsg() + " · " + new Date().toLocaleTimeString() : "保存失败，见上方提示", ok ? "ok" : "bad");
       });
     };
     $("btn-update-rules").onclick = function () {
@@ -470,7 +494,7 @@
       S.routing.exclude_uids = [];   // 旧字段清空，避免和 app_direct 重复
       apply(true).then(function (ok) {
         doneApps();
-        toast(ok ? "已应用：走代理 " + ap.length + " 个，直连 " + ad.length + " 个" : "保存失败", 4000);
+        toast(ok ? applyMsg() + "（走代理 " + ap.length + " / 直连 " + ad.length + "）" : "保存失败", 4000);
       });
     };
     $("btn-live-log").onclick = function () {

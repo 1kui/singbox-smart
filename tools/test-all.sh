@@ -15,7 +15,16 @@ else
   echo "跳过 sing-box 相关校验（没有 $SB_BIN，先跑 node tools/build.mjs）"
 fi
 run "WebUI 逻辑测试（假 DOM + 假 ksu 桥）" node tools/webui-test.mjs
-pkill -f "\.work/sim/" 2>/dev/null; sleep 1   # 清掉上一次跑剩的桩进程，否则会误判 already running
+# 清掉上一次跑剩的桩进程（按 argv 精确匹配，别用 pkill -f 宽匹配，会误杀自己）
+for f in .work/sim/*/adb/singbox-smart/run/*.pid; do
+  [ -f "$f" ] || continue
+  p=$(cat "$f" 2>/dev/null); [ -n "$p" ] || continue
+  [ "$p" = "$" ] && continue; [ "$p" = "$PPID" ] && continue   # 防 pid 复用误杀自己
+  a=$(tr "\0" "\n" < "/proc/$p/cmdline" 2>/dev/null | sed -n 2p)
+  case "$a" in */bin/sing-box) kill -9 "$p" 2>/dev/null ;; esac
+  a=$(tr "\0" "\n" < "/proc/$p/cmdline" 2>/dev/null | sed -n 2p)
+  case "$a" in */scripts/supervisor.sh) kill -9 "$p" 2>/dev/null ;; esac
+done
 run "模块脚本沙箱测试（桩 iptables/ip/sing-box）" bash -c '
   rm -rf .work/sim/box && bash tools/sim/setup.sh "$PWD/.work/sim/box" >/dev/null && bash tools/sim/run.sh "$PWD/.work/sim/box"'
 

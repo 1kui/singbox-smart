@@ -25,10 +25,12 @@ fi
 [ -x "$BIN" ] || fail "-" "sing-box 二进制不存在或不可执行: $BIN"
 [ -f "$CONF" ] || fail "-" "缺少配置文件 $CONF（请先在 Nova 模块里打开 WebUI 保存一次）"
 
-# 配置语法/语义校验
-if ! "$BIN" check -c "$CONF" > "$RUNDIR/check.log" 2>&1; then
-  log "$(cat "$RUNDIR/check.log")"
-  fail "-" "配置校验失败: $(tail -1 "$RUNDIR/check.log")"
+# 配置校验：热更新路径（apply.sh）会跳过以省 ~100ms，sing-box 自己启动时也会校验
+if [ "${SBC_SKIP_CHECK:-0}" != "1" ]; then
+  if ! "$BIN" check -c "$CONF" > "$RUNDIR/check.log" 2>&1; then
+    log "$(cat "$RUNDIR/check.log")"
+    fail "-" "配置校验失败: $(tail -1 "$RUNDIR/check.log")"
+  fi
 fi
 
 # 配置版本闸门：旧版生成器产出的 config.json 可能带已废弃字段（如 DNS detour），
@@ -66,7 +68,18 @@ else
   nohup "$BIN" run -c "$CONF" >/dev/null 2>>"$LOGDIR/stderr.log" &
 fi
 _WRAP=$!
-sleep 2
+# 就绪判定：轮询到“进程在 + 端口在听”就立刻继续（典型 100~200ms），不再固定 sleep 2
+_ok=0
+i=0
+while [ $i -lt 80 ]; do          # 80 × 50ms ≈ 4s 上限
+  if sb_running; then
+    if [ "$ENGINE" = "tun" ] || sb_port_open "$_tp"; then _ok=1; break; fi
+  fi
+  # 注意：不要因为包装进程（setsid）已退出就提前 break ——
+  # setsid 可能 fork，包装进程退出时子进程还没 exec 完，会误判失败。
+  _sl; i=$((i+1))
+done
+[ "_ok" = "$_ok" ] && [ "$_ok" = 0 ] && log "就绪等待超时（${ENGINE}），继续按进程判定"
 # $! 可能是 setsid 包装进程（setsid 在特定情况下会 fork），
 # 必须按 /proc 里的真实 cmdline 找 sing-box 本体，否则 stop.sh 会杀错人、留下孤儿进程。
 PID=$(sb_pid 2>/dev/null)

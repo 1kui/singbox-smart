@@ -22,6 +22,8 @@ case "$1" in
 esac
 exit 0
 EOF
+# setsid 桩：容器里真 setsid 会 detach，测试期进程会被环境回收；这里直接 exec 保持可控
+printf '#!/bin/sh\n# 模拟真 setsid：脱离父进程后自己退出（容器里真 setsid 会被环境回收）\nnohup "$@" >/dev/null 2>&1 &\nexit 0\n' > "$BIN/setsid"
 printf '#!/bin/bash\necho "1"\n' > "$BIN/getprop"
 printf '#!/bin/bash\nexit 0\n' > "$BIN/ping"
 printf '#!/bin/bash\nexit 0\n' > "$BIN/sysctl"

@@ -45,6 +45,16 @@ FILES.set(DATA + "/run/state", "running=0\nengine=\n");
 
 function runCmd(cmd) {
   CALLS.push(cmd);
+  // 热更新组合命令：两个 heredoc + apply.sh
+  if (cmd.indexOf("scripts/apply.sh") >= 0) {
+    const h1 = /cat > '([^']+)' <<'SBE1'\n([\s\S]*?)\nSBE1\n/.exec(cmd);
+    const h2 = /cat > '([^']+)' <<'SBE2'\n([\s\S]*?)\nSBE2\n/.exec(cmd);
+    if (h1) FILES.set(DATA + "/settings.json", h1[2] + "\n");
+    if (h2) FILES.set(DATA + "/config.json", h2[2] + "\n");
+    FILES.set(DATA + "/genver", "3");
+    FILES.set(DATA + "/run/state", "running=1\npid=4242\nengine=tproxy\n");
+    return { code: 0, out: "OK: 已应用并重启 320ms（守护托管）", err: "" };
+  }
   // 写文件：cat > 'p' <<'SBEOF' ... SBEOF\nwc -c < 'p'
   let m = /^cat > '([^']+)' <<'SBEOF'\n([\s\S]*?)\nSBEOF\nwc -c < '([^']+)'$/.exec(cmd);
   if (m) { FILES.set(m[1], m[2] + "\n"); return { code: 0, out: String(m[2].length + 1), err: "" }; }
@@ -118,12 +128,13 @@ ok("生成的 config.json 是合法 JSON", !!parsed);
 eq("生成的是 tproxy 入站", parsed && parsed.inbounds[0].type, "tproxy");
 eq("节点写进了 outbound", parsed && parsed.outbounds[0].server, "203.0.113.9");
 eq("reality 公钥带入", parsed && parsed.outbounds[0].tls?.reality?.public_key ? "yes" : "no", "yes");
-ok("调用了 restart.sh", CALLS.some(c => c.includes("restart.sh")));
+ok("走的是单次 apply.sh 热更新（不再多次 exec）", CALLS.some(c => c.includes("scripts/apply.sh")), CALLS.filter(c=>c.includes("apply.sh")).length + " 次");
 const st = FILES.get(DATA + "/settings.json");
 ok("settings.json 可解析且含 node", !!st && JSON.parse(st).node.server === "203.0.113.9");
 ok("写入了 genver（配置版本闸门）", String(FILES.get(DATA + "/genver") || "").trim() === "3", FILES.get(DATA + "/genver"));
 ok("保存后按钮恢复可用（不会卡成 disabled）", els.get("btn-save-node").disabled !== true, String(els.get("btn-save-node").disabled));
-ok("点「保存并重启」真的跑通了 apply（不是抛异常）", CALLS.some(c => c.includes("restart.sh")), CALLS.length + " 次 shell 调用");
+ok("提示里带上了实际耗时", /ms/.test(els.get("node-hint").textContent), els.get("node-hint").textContent);
+ok("点「保存并重启」真的跑通了 apply（不是抛异常）", CALLS.some(c => c.includes("scripts/apply.sh")), CALLS.length + " 次 shell 调用");
 
 console.log("== 状态刷新 ==");
 els.get("btn-start").onclick();
