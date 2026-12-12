@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>sing-box 智能分流</title>
-<link rel="stylesheet" href="style.css">
+<meta name="sb-asset-ver" content="204">
+<link rel="stylesheet" href="style.css?v=204">
 </head>
 <body>
 <header>
@@ -137,6 +138,7 @@
       <input id="app-search" placeholder="搜索应用名或包名" autocomplete="off">
       <div id="app-list" class="applist"><div class="hint">点这里加载应用列表…</div></div>
       <div class="btns"><button id="btn-save-apps" class="primary">保存并重启</button></div>
+      <div id="app-hint" class="hint"></div>
     </div>
   </section>
 
@@ -166,8 +168,9 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="gen.js"></script>
-<script src="link.js"></script>
-<script src="app.js"></script>
+<script>window.SB_PAGE_VER = "204";</script>
+<script src="gen.js?v=204"></script>
+<script src="link.js?v=204"></script>
+<script src="app.js?v=204"></script>
 </body>
 </html>

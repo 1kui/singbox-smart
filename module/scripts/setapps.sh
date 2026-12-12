@@ -1,0 +1,73 @@
+#!/system/bin/sh
+# ============================================================
+# setapps.sh —— 命令行设置「按应用分流」（不依赖 WebUI，绕开 WebView 缓存问题）
+#   su -c 'sh /data/adb/modules/singbox-smart/scripts/setapps.sh show'
+#   su -c 'sh /data/adb/modules/singbox-smart/scripts/setapps.sh proxy 10501 10348'
+#   su -c 'sh /data/adb/modules/singbox-smart/scripts/setapps.sh direct 10123'
+#   su -c 'sh /data/adb/modules/singbox-smart/scripts/setapps.sh clear proxy'
+# ============================================================
+. /data/adb/modules/singbox-smart/scripts/common.sh
+
+ACT=$1; shift 2>/dev/null
+
+arr_str() {
+  _out=""
+  for u in "$@"; do
+    case "$u" in ''|*[!0-9]*) echo "跳过非法 uid: $u" >&2; continue ;; esac
+    _out="${_out:+$_out, }$u"
+  done
+  echo "$_out"
+}
+
+show_all() {
+  echo "app_proxy （强制走代理）: [$(list_uids_key app_proxy)]"
+  echo "app_direct（强制直连）  : [$(list_uids_key app_direct)]"
+  echo "exclude_uids（旧字段）  : [$(list_uids_key exclude_uids)]"
+}
+
+write_key() {
+  _k=$1; _v=$2
+  _tmp="$DATA_DIR/.settings.$$"
+  awk -v key="$_k" -v val="$_v" '
+    BEGIN { skip = 0 }
+    skip { if ($0 ~ /\]/) { skip = 0 } ; next }
+    {
+      if ($0 ~ ("\"" key "\"[ \t]*:")) {
+        if ($0 ~ /\]/) { print "      \"" key "\": [" val "],"; next }
+        print "      \"" key "\": [" val "],"; skip = 1; next
+      }
+      print
+    }
+  ' "$SETTINGS" > "$_tmp" || return 1
+  # 校验：必须仍是合法结构（3 个键都在）
+  _c=$(grep -c '"app_proxy"\|"app_direct"\|"exclude_uids"' "$_tmp" 2>/dev/null)
+  if [ "$_c" -lt 3 ]; then
+    log "setapps: 改写后结构异常，已放弃"
+    rm -f "$_tmp"; return 1
+  fi
+  mv -f "$_tmp" "$SETTINGS"
+  touch "$SETTINGS"     # 让 WebUI 下次打开能发现“settings 比 config 新”
+  return 0
+}
+
+case "$ACT" in
+  show|"")
+    show_all ;;
+  proxy)
+    [ $# -eq 0 ] && { echo "用法: setapps.sh proxy <uid> [uid...]"; exit 1; }
+    write_key app_proxy "$(arr_str "$@")" || exit 1
+    echo "已设置 强制走代理 = [$(list_uids_key app_proxy)]" ;;
+  direct)
+    [ $# -eq 0 ] && { echo "用法: setapps.sh direct <uid> [uid...]"; exit 1; }
+    write_key app_direct "$(arr_str "$@")" || exit 1
+    echo "已设置 强制直连 = [$(list_uids_key app_direct)]" ;;
+  clear)
+    case "$1" in
+      proxy)  write_key app_proxy "" || exit 1; echo "已清空 app_proxy" ;;
+      direct) write_key app_direct "" || exit 1; echo "已清空 app_direct" ;;
+      *) echo "用法: setapps.sh clear proxy|direct"; exit 1 ;;
+    esac ;;
+  *) echo "用法: setapps.sh show|proxy <uid...>|direct <uid...>|clear proxy|direct"; exit 1 ;;
+esac
+echo
+echo "⚠️ 下一步：打开 WebUI（会自动重建 config.json），然后点「重启」生效。"

@@ -30,7 +30,12 @@ const document = {
     if (sel === ".tab") return ids.filter(i => i.startsWith("tab-")).map(i => els.get(i));
     if (sel === "#app-list .approw") return [];
     if (sel === "#app-list input[data-uid]") return [];
-    if (sel === "#app-list select[data-uid]") return [];
+    if (sel === "#app-list select[data-uid]") return [
+      { dataset: { uid: "10501" }, value: "proxy" },
+      { dataset: { uid: "10348" }, value: "proxy" },
+      { dataset: { uid: "10123" }, value: "direct" },
+      { dataset: { uid: "10999" }, value: "" }
+    ];
     return [];
   },
   addEventListener: (ev, fn) => (docHandlers[ev] = fn),
@@ -60,6 +65,7 @@ function runCmd(cmd) {
   if (m) { FILES.set(m[1], m[2] + "\n"); return { code: 0, out: String(m[2].length + 1), err: "" }; }
   m = /^cat '([^']+)' 2>\/dev\/null$/.exec(cmd);
   if (m) return FILES.has(m[1]) ? { code: 0, out: FILES.get(m[1]), err: "" } : { code: 1, out: "", err: "" };
+  if (cmd.indexOf("stat -c %Y") >= 0) return { code: 0, out: "3\n---\nHAVE\n---\n100\n200", err: "" };
   if (cmd.includes("probe.sh")) return { code: 0, out: "tproxy=1\ntun=0\nrecommend=tproxy\nkernel=6.1.124", err: "" };
   if (cmd.includes("status.sh")) return { code: 0, out: FILES.get(DATA + "/run/state") + "kernel=6.1.124-android14-11\nversion=1.14.9\nnode=1.2.3.4:443\n", err: "" };
   if (cmd.includes("restart.sh") || cmd.includes("start.sh")) { FILES.set(DATA + "/run/state", "running=1\npid=4242\nengine=tproxy\n"); return { code: 0, out: "OK", err: "" }; }
@@ -158,6 +164,12 @@ const s2 = JSON.parse(FILES.get(DATA + "/settings.json"));
 eq("ipv6 默认 false", s2.routing.ipv6, false);
 eq("block_quic 默认 true", s2.routing.block_quic, true);
 eq("engine.resolved 已写（自动模式探测结果）", s2.engine.resolved, "tproxy");
+
+console.log("== 应用页保存是否真落盘 ==");
+const s3 = JSON.parse(FILES.get(DATA + "/settings.json"));
+eq("app_proxy 有 2 个（10501/10348）", (s3.routing.app_proxy||[]).sort(), [10348, 10501]);
+eq("app_direct 有 1 个（10123）", s3.routing.app_direct, [10123]);
+ok("空的选项（默认）不会进任何名单", (s3.routing.app_proxy||[]).indexOf(10999) < 0);
 
 console.log(`\n===== PASS=${PASS} FAIL=${FAIL} =====`);
 process.exit(FAIL ? 1 : 0);

@@ -8,6 +8,7 @@
   var DATA = G.DATA_DIR, MOD = G.MOD_DIR;
   var SETTINGS = DATA + "/settings.json";
   var CONFIG = DATA + "/config.json";
+  var ASSET_VER = "204";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
   var GENVER = 3;          // 生成器版本：配置结构一改就 +1，旧 config.json 会被自动重建
   var S = null;            // 当前 settings
   var appsLoaded = false;
@@ -194,11 +195,17 @@
   // 模块升级后，设备上的 config.json 可能是旧版生成器写的（含已废弃字段），
   // 这里比对版本号自动重建一次：用户只要打开 WebUI 就自愈。
   function ensureFreshConfig() {
-    return exec("cat " + DATA + "/genver 2>/dev/null; echo ---; test -f " + CONFIG + " && echo HAVE").then(function (r) {
-      var out = String(r.out || "");
-      var ver = out.split("---")[0].trim();
-      var hasCfg = out.indexOf("HAVE") >= 0;
-      if (ver === String(GENVER) && hasCfg) return;
+    // 三种情况需要重建：生成器版本变了 / 配置缺失 / settings 比 config 新（命令行改过名单）
+    var cmd = "cat " + DATA + "/genver 2>/dev/null; echo ---; test -f " + CONFIG + " && echo HAVE; echo ---; " +
+              "stat -c %Y " + SETTINGS + " 2>/dev/null; stat -c %Y " + CONFIG + " 2>/dev/null";
+    return exec(cmd).then(function (r) {
+      var parts = String(r.out || "").split("---");
+      var ver = (parts[0] || "").trim();
+      var hasCfg = (parts[1] || "").indexOf("HAVE") >= 0;
+      var mt = (parts[2] || "").trim().split("\n");
+      var ms = parseInt(mt[0], 10), mc = parseInt(mt[1], 10);
+      var newer = ms > 0 && mc > 0 && ms > mc;
+      if (ver === String(GENVER) && hasCfg && !newer) return;
       toast("检测到旧版/缺失的配置，正在自动重建…", 3000);
       return apply(false).then(function (ok) {
         if (ok) toast("配置已按当前版本重建，点「启动」生效", 3500);
@@ -298,6 +305,10 @@
       });
       var on = st.running === "1";
       $("state").textContent = on ? "运行中" : "已停止";
+      var pv = window.SB_PAGE_VER || "?";
+      if (pv !== "?" && pv !== ASSET_VER) {
+        hint("hint", "页面 js 版本不一致（页面 " + pv + " / 脚本 " + ASSET_VER + "）→ 请重开 WebUI，否则保存会丢数据", "bad");
+      }
       $("dot").className = "dot" + (on ? " on" : "");
       $("pid").textContent = st.pid || "-";
       var engTxt = st.engine === "tun" ? "TUN" : (st.engine === "tproxy" ? "TPROXY" : (st.engine || "-"));
@@ -394,7 +405,7 @@
         stopLogLive();
         if (b.dataset.tab === "status") refreshStatus();
         if (b.dataset.tab === "route") refreshRulesInfo();
-        if (b.dataset.tab === "apps") loadApps();
+        if (b.dataset.tab === "apps") loadApps(true);   // 每次进页都重绘，避免用旧 DOM 保存
         if (b.dataset.tab === "log") startLogLive();
       };
     });
@@ -483,6 +494,15 @@
     $("btn-save-apps").onclick = function () {
       var doneApps = busy("btn-save-apps", "保存中…");
       var ap = [], ad = [];
+      var rows = document.querySelectorAll("#app-list .approw").length;
+      var ctrls = document.querySelectorAll("#app-list select[data-uid]").length;
+      // 旧版脚本 + 新版页面（或反之）会收集到 0 个控件 → 以前会静默把名单写成空数组
+      if (rows > 0 && ctrls === 0) {
+        doneApps();
+        hint("app-hint", "界面脚本是旧版（WebView 缓存）：已阻止写入空名单。请杀掉管理器进程后重开 WebUI（版本应为 " + ASSET_VER + "）", "bad");
+        toast("保存已阻止：脚本版本不匹配，请重开 WebUI", 5000);
+        return;
+      }
       Array.prototype.forEach.call(document.querySelectorAll("#app-list select[data-uid]"), function (el) {
         var uid = parseInt(el.dataset.uid, 10);
         if (!uid) return;
