@@ -512,9 +512,23 @@
       S.routing.app_proxy = ap;
       S.routing.app_direct = ad;
       S.routing.exclude_uids = [];   // 旧字段清空，避免和 app_direct 重复
-      apply(true).then(function (ok) {
+      // 名单只影响 iptables（force 入站常驻），所以不重启核心、不断流、秒级生效
+      var sj = JSON.stringify(S, null, 2);
+      var base = DATA + "/.apply-settings.json";
+      var cmd = "cat > '" + base + "' <<'SBE1'\n" + sj + "\nSBE1\n" +
+                "mv -f '" + base + "' '" + SETTINGS + "'\n" +
+                "sh " + MOD + "/scripts/apply-rules.sh";
+      exec(cmd).then(function (r) {
         doneApps();
-        toast(ok ? applyMsg() + "（走代理 " + ap.length + " / 直连 " + ad.length + "）" : "保存失败", 4000);
+        var out = String(r.out || "").trim();
+        if (r.code === 0 && out.indexOf("OK:") >= 0) {
+          hint("app-hint", out.split("\n").pop() + " · " + new Date().toLocaleTimeString(), "ok");
+          toast("已生效（未重启核心）：走代理 " + ap.length + " / 直连 " + ad.length, 4000);
+        } else {
+          hint("app-hint", out.slice(0, 200) || "保存失败", "bad");
+          toast("保存失败，见下方红字", 5000);
+        }
+        refreshStatus();
       });
     };
     $("btn-live-log").onclick = function () {

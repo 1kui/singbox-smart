@@ -70,4 +70,5 @@ case "$ACT" in
   *) echo "用法: setapps.sh show|proxy <uid...>|direct <uid...>|clear proxy|direct"; exit 1 ;;
 esac
 echo
-echo "⚠️ 下一步：打开 WebUI（会自动重建 config.json），然后点「重启」生效。"
+# 热生效：只重刷 iptables，不重启核心（force 入站是常驻的，不需要改配置）
+sh /data/adb/modules/singbox-smart/scripts/apply-rules.sh

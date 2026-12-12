@@ -51,7 +51,10 @@ function runOnce(name, idx) {
   writeFileSync(f, JSON.stringify(cfg, null, 2));
 
   return new Promise(res => {
-    const p = spawn(BIN, ["run", "-c", f], { stdio: ["ignore", "ignore", "pipe"] });
+    const p = spawn(BIN, ["run", "-c", f], {
+      stdio: ["ignore", "ignore", "pipe"],
+      env: { ...process.env, TMPDIR: TMP }   // 容器 /tmp 是 256MB tmpfs，常被打满
+    });
     let err = "";
     p.stderr.on("data", d => { err += d.toString(); });
     let done = false;

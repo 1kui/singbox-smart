@@ -65,6 +65,11 @@ function runCmd(cmd) {
   if (m) { FILES.set(m[1], m[2] + "\n"); return { code: 0, out: String(m[2].length + 1), err: "" }; }
   m = /^cat '([^']+)' 2>\/dev\/null$/.exec(cmd);
   if (m) return FILES.has(m[1]) ? { code: 0, out: FILES.get(m[1]), err: "" } : { code: 1, out: "", err: "" };
+  if (cmd.indexOf("apply-rules.sh") >= 0) {
+    const h1 = /cat > '([^']+)' <<'SBE1'\n([\s\S]*?)\nSBE1\n/.exec(cmd);
+    if (h1) FILES.set(DATA + "/settings.json", h1[2] + "\n");
+    return { code: 0, out: "OK: 规则已刷新 直连=[10123] 强制代理=[10348 10501]", err: "" };
+  }
   if (cmd.indexOf("stat -c %Y") >= 0) return { code: 0, out: "3\n---\nHAVE\n---\n100\n200", err: "" };
   if (cmd.includes("probe.sh")) return { code: 0, out: "tproxy=1\ntun=0\nrecommend=tproxy\nkernel=6.1.124", err: "" };
   if (cmd.includes("status.sh")) return { code: 0, out: FILES.get(DATA + "/run/state") + "kernel=6.1.124-android14-11\nversion=1.14.9\nnode=1.2.3.4:443\n", err: "" };
@@ -170,6 +175,8 @@ const s3 = JSON.parse(FILES.get(DATA + "/settings.json"));
 eq("app_proxy 有 2 个（10501/10348）", (s3.routing.app_proxy||[]).sort(), [10348, 10501]);
 eq("app_direct 有 1 个（10123）", s3.routing.app_direct, [10123]);
 ok("空的选项（默认）不会进任何名单", (s3.routing.app_proxy||[]).indexOf(10999) < 0);
+ok("改名单走 apply-rules.sh（不重启核心，秒生效）", CALLS.some(c => c.indexOf("apply-rules.sh") >= 0) && !CALLS.slice(-3).some(c => c.indexOf("apply.sh") >= 0), CALLS.slice(-2).map(c=>c.slice(0,40)).join(" | "));
+ok("保存后提示是绿色成功", els.get("app-hint").className.indexOf("ok") >= 0, els.get("app-hint").textContent);
 
 console.log(`\n===== PASS=${PASS} FAIL=${FAIL} =====`);
 process.exit(FAIL ? 1 : 0);

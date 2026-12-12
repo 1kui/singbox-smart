@@ -248,11 +248,10 @@
       { protocol: "dns", action: "hijack-dns" },
       { ip_is_private: true, outbound: "direct" }
     ];
-    // 按应用强制走代理：TPROXY 模式下由独立 inbound（force_port）区分，最可靠；
-    // 同时补一条 user_id 规则作冗余（万一 iptables 打标没生效，还有第二道保险）
-    if (engine === "tproxy" && rt.app_proxy.length) {
+    // 按应用强制走代理：force 入站 + inbound 规则【恒定存在】，这样改名单只需重刷 iptables，
+    // 不用重写配置、不用重启核心（名单为空时不会有流量从这个口进来）
+    if (engine === "tproxy") {
       rules.push({ inbound: ["tproxy-force"], outbound: "proxy" });
-      rules.push({ user_id: rt.app_proxy, outbound: "proxy" });
     }
     // TUN 模式没有 iptables 可打标，只能靠 sing-box 自己按 UID 匹配
     if (engine === "tun" && (rt.app_proxy.length || rt.app_direct.length)) {
@@ -277,8 +276,8 @@
 
     cfg.route = {
       default_domain_resolver: "dns-cn",
-      // 有应用名单时才开进程反查（多几毫秒开销，但能让 user_id 规则真正生效）
-      find_process: (rt.app_proxy.length > 0 || rt.app_direct.length > 0),
+      // 只有 TUN 模式需要进程反查（TPROXY 靠 iptables 打标，不需要）
+      find_process: engine === "tun" && (rt.app_proxy.length > 0 || rt.app_direct.length > 0),
       rule_set: [
         { type: "local", tag: "geosite-cn", format: "binary", path: DATA_DIR + "/rules/geosite-cn.srs" },
         { type: "local", tag: "geoip-cn", format: "binary", path: DATA_DIR + "/rules/geoip-cn.srs" }
@@ -310,16 +309,15 @@
         listen_port: en.tproxy_port,
         network: ["tcp", "udp"]
       });
-      // 强制走代理的 App 走这个口（iptables 按 UID 打不同 mark 分流到它）
-      if (rt.app_proxy.length) {
-        inbounds.push({
-          type: "tproxy",
-          tag: "tproxy-force",
-          listen: "::",
-          listen_port: en.force_port,
-          network: ["tcp", "udp"]
-        });
-      }
+      // 强制走代理的 App 走这个口（iptables 按 UID 打第 25 位 mark 分流到它）
+      // 恒常保留：名单为空时这个端口只是没人访问，不产生任何影响
+      inbounds.push({
+        type: "tproxy",
+        tag: "tproxy-force",
+        listen: "::",
+        listen_port: en.force_port,
+        network: ["tcp", "udp"]
+      });
     }
     cfg.inbounds = inbounds;
 
