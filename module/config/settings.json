@@ -2,8 +2,8 @@
   "version": 1,
   "autostart": true,
   "engine": {
-    "mode": "auto",
-    "resolved": "tproxy",
+    "mode": "tun",
+    "resolved": "tun",
     "tproxy_port": 17890,
     "dns_port": 17891,
     "api_port": 17892,
@@ -40,7 +40,7 @@
     "mode": "split",
     "dns_remote": "https://1.1.1.1/dns-query",
     "dns_cn": "223.5.5.5",
-    "ipv6": false,
+    "ipv6": true,
     "udp": true,
     "block_quic": true,
     "exclude_uids": [],
@@ -48,6 +48,9 @@
     "app_proxy": [],
     "app_direct": [],
     "force_proxy": [],
-    "force_direct": []
+    "force_direct": [],
+    "bypass_domains": [
+      "ascl.top"
+    ]
   }
 }

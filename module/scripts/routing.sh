@@ -12,6 +12,7 @@
 . /data/adb/modules/singbox-smart/scripts/common.sh
 
 IPT=iptables
+IP6T=ip6tables
 CH_PRE=SBX_PRE       # mangle PREROUTING：TPROXY
 CH_OUT=SBX_OUT       # mangle OUTPUT：打标
 CH_Q=SBX_QUIC        # filter OUTPUT：禁 QUIC
@@ -151,13 +152,18 @@ fw_up() {
   "$IPT" -A OUTPUT -d 127.0.0.1 -p tcp -m owner --uid-owner 0 --dport "$_tp" -j REJECT 2>/dev/null
 
   # QUIC 阻断（可选）：让 443 强制回落 TCP，避免部分网络 UDP 不通时卡顿
+  # QUIC（UDP/443）：只拒“走代理的流量”，拿 fakeip 段当标记。
+  #   - 代理侧 UDP 常是黑洞（包有去无回）→ App 死等自己退避超时才回落，表现为“十几秒”
+  #   - 内核层回 ICMP 能让它【立刻】回落 TCP
+  #   - 国内直连流量不该被牵连，所以只按 fakeip 目标段拒绝，保留原生 QUIC
   if [ "$(sget block_quic)" = "true" ] || [ "$(sget block_quic)" = "1" ]; then
     _unjump "" OUTPUT $CH_Q
     "$IPT" -F $CH_Q 2>/dev/null; "$IPT" -X $CH_Q 2>/dev/null
     "$IPT" -N $CH_Q 2>/dev/null
-    "$IPT" -A $CH_Q -m owner --uid-owner 0 -j RETURN 2>/dev/null
-    "$IPT" -A $CH_Q -p udp --dport 443 -j REJECT 2>/dev/null
+    "$IPT" -A $CH_Q -p udp -d 198.18.0.0/15 -j REJECT --reject-with icmp-port-unreachable 2>/dev/null
     "$IPT" -I OUTPUT -j $CH_Q 2>/dev/null
+    "$IP6T" -D OUTPUT -p udp -d fc00::/18 -j REJECT 2>/dev/null
+    "$IP6T" -I OUTPUT -p udp -d fc00::/18 -j REJECT 2>/dev/null
   fi
 
   echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null
@@ -179,6 +185,7 @@ fw_down() {
   "$IPT" -t mangle -F $CH_PRE 2>/dev/null; "$IPT" -t mangle -X $CH_PRE 2>/dev/null
   "$IPT" -D OUTPUT -j $CH_Q 2>/dev/null
   "$IPT" -F $CH_Q 2>/dev/null; "$IPT" -X $CH_Q 2>/dev/null
+  "$IP6T" -D OUTPUT -p udp -d fc00::/18 -j REJECT 2>/dev/null
   _tp=$(tproxy_port)
   "$IPT" -D OUTPUT -d 127.0.0.1 -p tcp -m owner --uid-owner 0 --dport "$_tp" -j REJECT 2>/dev/null
   iprule_down

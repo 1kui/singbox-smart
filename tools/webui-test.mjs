@@ -136,7 +136,7 @@ ok("config.json 已写入", !!conf && conf.length > 100);
 let parsed = null;
 try { parsed = JSON.parse(conf); } catch (e) { }
 ok("生成的 config.json 是合法 JSON", !!parsed);
-eq("生成的是 tproxy 入站", parsed && parsed.inbounds[0].type, "tproxy");
+eq("默认生成 TUN 入站（实测 App 兼容性最好）", parsed && parsed.inbounds[0].type, "tun");
 eq("节点写进了 outbound", parsed && parsed.outbounds[0].server, "203.0.113.9");
 eq("reality 公钥带入", parsed && parsed.outbounds[0].tls?.reality?.public_key ? "yes" : "no", "yes");
 ok("走的是单次 apply.sh 热更新（不再多次 exec）", CALLS.some(c => c.includes("scripts/apply.sh")), CALLS.filter(c=>c.includes("apply.sh")).length + " 次");
@@ -166,9 +166,9 @@ await flush();
 
 console.log("== settings 路由字段落盘 ==");
 const s2 = JSON.parse(FILES.get(DATA + "/settings.json"));
-eq("ipv6 默认 false", s2.routing.ipv6, false);
+ok("IPv6 不再作为开关暴露（v6 恒开，走双栈 fakeip）", document.getElementById("ipv6") === null);
 eq("block_quic 默认 true", s2.routing.block_quic, true);
-eq("engine.resolved 已写（自动模式探测结果）", s2.engine.resolved, "tproxy");
+eq("engine.resolved 默认 tun", s2.engine.resolved, "tun");
 
 console.log("== 应用页保存是否真落盘 ==");
 const s3 = JSON.parse(FILES.get(DATA + "/settings.json"));

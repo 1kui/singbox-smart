@@ -23,9 +23,14 @@ for (const [name, patch] of Object.entries(cases)) {
   try {
     const cfg = G.buildConfig(G.normalize(patch));
     cfg.route.rule_set.forEach(r => r.path = "module/rules/" + r.path.split("/").pop());
-    const f = ".work/edge.json";
+    const f = ".work/edge-" + name.replace(/[^a-z0-9]/gi,"_") + ".json";
     writeFileSync(f, JSON.stringify(cfg, null, 2));
-    execFileSync(bin, ["check","-c",f], { stdio:"pipe" });
+    let ok=false, lastErr="";
+    for (let a=0; a<3 && !ok; a++) {   // 容器内存紧张时进程可能被回收
+      try { execFileSync(bin, ["check","-c",f], { stdio:"pipe" }); ok=true; }
+      catch(e){ lastErr = e.stderr?e.stderr.toString():e.message; }
+    }
+    if (!ok) throw new Error(lastErr);
     console.log("OK   " + name);
   } catch (e) {
     bad++;

@@ -13,8 +13,8 @@
     version: 1,
     autostart: true,
     engine: {
-      mode: "auto",          // auto | tproxy | tun
-      resolved: "tproxy",    // WebUI 探测后的实际引擎（mode=auto 时生效）
+      mode: "tun",           // tun（默认，实测 App 兼容性最好） | tproxy | auto
+      resolved: "tun",       // WebUI 探测后的实际引擎（mode=auto 时生效）
       tproxy_port: 17890,
       force_port: 17995,     // 强制走代理的 App 用这个 TPROXY 口（另一个 inbound）
       dns_port: 17891,
@@ -55,6 +55,7 @@
       ipv6: false,
       udp: true,
       block_quic: true,
+      bypass_domains: ["ascl.top"],   // 永远直连的域名后缀（自建服务/保命域名）
       exclude_uids: [],      // 兼容旧版：等同 app_direct
       app_direct: [],        // 按应用强制直连（UID）
       app_proxy: [],         // 按应用强制走代理（UID）
@@ -222,20 +223,23 @@
     };
 
     /* DNS */
+    // ===== DNS：双栈 fakeip（实战结论，勿改回普通解析）=====
+    // 为什么必须 fakeip：
+    // ① 国内 DNS 对部分域名（如 s.youtube.com）投毒，直接解析会拿到假 IP
+    // ② fakeip 让 App 拿到假地址，sing-box 按【域名】出站，由服务器解析 → 免疫投毒
+    // ③ 必须【双栈】都给假地址：手机是双栈网络，若只给 A 而 AAAA 被丢/拒，
+    //    App 会先试 IPv6 等超时，表现为“等十几秒才打开”
     var servers = [
       dnsServer("dns-cn", rt.dns_cn, "direct", null),
-      dnsServer("dns-remote", rt.dns_remote, "proxy", "dns-cn")
+      { type: "fakeip", tag: "dns-fakeip", inet4_range: "198.18.0.0/15", inet6_range: "fc00::/18" }
     ];
     var dnsRules = [
-      { rule_set: ["geosite-cn"], server: "dns-cn" },
-      { clash_mode: "Direct", server: "dns-cn" },
-      { clash_mode: "GlobalProxy", server: "dns-remote" }
+      { query_type: ["A", "AAAA", "HTTPS"], server: "dns-fakeip" }
     ];
     cfg.dns = {
       servers: servers,
       rules: dnsRules,
-      final: "dns-remote",
-      strategy: rt.ipv6 ? "prefer_ipv4" : "ipv4_only"
+      final: "dns-cn"
     };
 
     /* 出站 */
@@ -245,9 +249,13 @@
     /* 路由 */
     var rules = [
       { action: "sniff" },
-      { protocol: "dns", action: "hijack-dns" },
-      { ip_is_private: true, outbound: "direct" }
+      { protocol: "dns", action: "hijack-dns" }
     ];
+    // 自建服务 / 保命域名：永远直连（不然代理一出问题连管理界面都进不去）
+    if (rt.bypass_domains && rt.bypass_domains.length) {
+      rules.push({ domain_suffix: rt.bypass_domains, outbound: "direct" });
+    }
+    rules.push({ ip_is_private: true, outbound: "direct" });
     // 按应用强制走代理：force 入站 + inbound 规则【恒定存在】，这样改名单只需重刷 iptables，
     // 不用重写配置、不用重启核心（名单为空时不会有流量从这个口进来）
     if (engine === "tproxy") {
@@ -272,7 +280,9 @@
     manualRules(rt.force_proxy, "proxy").forEach(function (r) { rules.push(r); });
     rules.push({ rule_set: ["geosite-cn"], outbound: "direct" });
     rules.push({ rule_set: ["geoip-cn"], outbound: "direct" });
-    if (!rt.ipv6) rules.push({ ip_version: 6, outbound: "block" });
+    // 注意：绝不能加 { ip_version: 6, outbound: "block" } ——
+    // v6 静默丢包会让双栈 App 等超时（实测“十几秒才加载”的元凶）。
+    // v6 现在和 v4 一样走 fakeip + 代理。
 
     cfg.route = {
       default_domain_resolver: "dns-cn",
@@ -290,13 +300,13 @@
     /* 入站 */
     var inbounds = [];
     if (engine === "tun") {
-      // 关 IPv6 时不要给 tun 分 IPv6 地址：内核 IPv6 被禁用后 add address 会失败
-      var tunAddrs = rt.ipv6 ? ["172.19.0.1/30", "fdfe:dcba:9876::1/126"] : ["172.19.0.1/30"];
+      // 双栈地址强制给全：手机有公网 IPv6 时，tun 也必须能接管 v6，否则 v6 会黑洞
+      var tunAddrs = ["172.19.0.1/30", "fdfe:dcba:9876::1/126"];
       inbounds.push({
         type: "tun",
         tag: "tun-in",
         address: tunAddrs,
-        mtu: 9000,
+        mtu: 1400,          // 移动网络(CGNAT)下 9000/1500 容易大包被丢，1400 最稳
         auto_route: true,
         strict_route: false,
         stack: en.stack || "gvisor"

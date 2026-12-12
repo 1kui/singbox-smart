@@ -176,7 +176,6 @@
     $("route-mode").value = S.routing.mode;
     $("dns-remote").value = S.routing.dns_remote;
     $("dns-cn").value = S.routing.dns_cn;
-    $("ipv6").checked = !!S.routing.ipv6;
     if ($("block-quic")) $("block-quic").checked = S.routing.block_quic !== false;
     if ($("force-proxy")) $("force-proxy").value = (S.routing.force_proxy || []).join("\n");
     if ($("force-direct")) $("force-direct").value = (S.routing.force_direct || []).join("\n");
@@ -231,7 +230,6 @@
     S.routing.mode = $("route-mode").value;
     S.routing.dns_remote = $("dns-remote").value.trim();
     S.routing.dns_cn = $("dns-cn").value.trim();
-    S.routing.ipv6 = $("ipv6") ? $("ipv6").checked : false;
     S.routing.block_quic = $("block-quic") ? $("block-quic").checked : true;
     S.routing.udp = true;   // UDP 一律走代理（界面不再提供关闭项，关掉会让 QUIC/DNS 半残）
     S.routing.force_proxy = toList($("force-proxy"));
