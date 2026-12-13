@@ -51,6 +51,8 @@
     "force_direct": [],
     "bypass_domains": [
       "ascl.top"
-    ]
+    ],
+    "block_ads": true,
+    "ad_domains": []
   }
 }

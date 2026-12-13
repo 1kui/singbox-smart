@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="sb-asset-ver" content="300">
 <title>sing-box 智能分流</title>
-<link rel="stylesheet" href="style.css?v=402">
+<link rel="stylesheet" href="style.css?v=403">
 </head>
 <body>
 
@@ -135,6 +135,21 @@
     </div>
 
     <div class="card">
+      <div class="card-head"><div class="title">广告过滤</div><div class="aside">命中直接拒绝</div></div>
+      <div class="card-body tight">
+        <div class="field">
+          <label>开启广告过滤</label>
+          <label class="switch"><input type="checkbox" id="block-ads"><span></span></label>
+        </div>
+        <div class="hint" style="margin-top:0">
+          内置 <code>geosite:category-ads-all</code>（覆盖常见广告/追踪域名）。个别 App 的登录/签到依赖广告域名，被误伤时把该域名加到下面的白名单式排除里，或临时关掉本开关。
+        </div>
+        <label class="hint" style="display:block;margin-top:12px;color:var(--fg-dim)">额外屏蔽的域名（每行一个）</label>
+        <textarea id="ad-domains" rows="3" placeholder="ads.example.com&#10;track.example.net"></textarea>
+      </div>
+    </div>
+
+    <div class="card">
       <div class="card-head"><div class="title">规则库</div></div>
       <div class="card-body tight">
         <div class="hint" id="rules-info" style="margin-top:0">-</div>
@@ -201,9 +216,9 @@
 
 <div id="toast" class="toast"></div>
 
-<script>window.SB_PAGE_VER = "402";</script>
-<script src="gen.js?v=402"></script>
-<script src="link.js?v=402"></script>
-<script src="app.js?v=402"></script>
+<script>window.SB_PAGE_VER = "403";</script>
+<script src="gen.js?v=403"></script>
+<script src="link.js?v=403"></script>
+<script src="app.js?v=403"></script>
 </body>
 </html>

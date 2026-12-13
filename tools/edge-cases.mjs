@@ -13,6 +13,8 @@ const cases = {
   "vless 无 sni + reality": { node: { type:"vless", server:"1.2.3.4", server_port:443, uuid:"11111111-2222-3333-4444-555555555555", reality:true, reality_public_key:"jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0", reality_short_id:"ab" } },
   "trojan 无 sni": { node: { type:"trojan", server:"1.2.3.4", server_port:443, password:"pw" } },
   "hy2 无 sni": { node: { type:"hysteria2", server:"1.2.3.4", server_port:443, password:"pw" } },
+  "广告过滤开（geosite-ads）": { node: { type:"ss", server:"1.2.3.4", server_port:8388, method:"aes-128-gcm", password:"pw" }, routing: { block_ads: true, ad_domains: ["ads.example.com","*.track.example"] } },
+  "广告过滤关": { node: { type:"ss", server:"1.2.3.4", server_port:8388, method:"aes-128-gcm", password:"pw" }, routing: { block_ads: false } },
   "排除 App uid 非空": { node: { type:"ss", server:"1.2.3.4", server_port:8388, method:"aes-128-gcm", password:"pw" }, routing: { exclude_uids: [10123, 10145] } },
   "IPv6 开启": { node: { type:"ss", server:"1.2.3.4", server_port:8388, method:"aes-128-gcm", password:"pw" }, routing: { ipv6: true } },
   "全局代理 + IPv6": { node: { type:"ss", server:"1.2.3.4", server_port:8388, method:"aes-128-gcm", password:"pw" }, routing: { ipv6: true, mode: "global" } },

@@ -56,6 +56,8 @@
       udp: true,
       block_quic: true,
       bypass_domains: ["ascl.top"],   // 永远直连的域名后缀（自建服务/保命域名）
+      block_ads: true,       // 广告过滤（geosite:category-ads-all + 自定义域名）
+      ad_domains: [],        // 额外要屏蔽的域名（每行一个）
       exclude_uids: [],      // 兼容旧版：等同 app_direct
       app_direct: [],        // 按应用强制直连（UID）
       app_proxy: [],         // 按应用强制走代理（UID）
@@ -90,6 +92,7 @@
     if (!Array.isArray(n.routing.exclude_ips)) n.routing.exclude_ips = [];
     if (!Array.isArray(n.routing.force_proxy)) n.routing.force_proxy = [];
     if (!Array.isArray(n.routing.force_direct)) n.routing.force_direct = [];
+    if (!Array.isArray(n.routing.ad_domains)) n.routing.ad_domains = [];
     if (!Array.isArray(n.routing.app_direct)) n.routing.app_direct = [];
     if (!Array.isArray(n.routing.app_proxy)) n.routing.app_proxy = [];
     // 旧字段 exclude_uids 并入 app_direct，并去重
@@ -255,6 +258,13 @@
     if (rt.bypass_domains && rt.bypass_domains.length) {
       rules.push({ domain_suffix: rt.bypass_domains, outbound: "direct" });
     }
+    // 广告过滤：命中直接 reject（放在抢 DNS 之后、分流之前）
+    if (rt.block_ads) {
+      rules.push({ rule_set: ["geosite-ads"], action: "reject" });
+      if (rt.ad_domains && rt.ad_domains.length) {
+        rules.push({ domain: rt.ad_domains, action: "reject" });
+      }
+    }
     rules.push({ ip_is_private: true, outbound: "direct" });
     // 按应用强制走代理：force 入站 + inbound 规则【恒定存在】，这样改名单只需重刷 iptables，
     // 不用重写配置、不用重启核心（名单为空时不会有流量从这个口进来）
@@ -290,7 +300,8 @@
       find_process: engine === "tun" && (rt.app_proxy.length > 0 || rt.app_direct.length > 0),
       rule_set: [
         { type: "local", tag: "geosite-cn", format: "binary", path: DATA_DIR + "/rules/geosite-cn.srs" },
-        { type: "local", tag: "geoip-cn", format: "binary", path: DATA_DIR + "/rules/geoip-cn.srs" }
+        { type: "local", tag: "geoip-cn", format: "binary", path: DATA_DIR + "/rules/geoip-cn.srs" },
+        ...(rt.block_ads ? [{ type: "local", tag: "geosite-ads", format: "binary", path: DATA_DIR + "/rules/geosite-category-ads-all.srs" }] : [])
       ],
       rules: rules,
       final: "proxy",

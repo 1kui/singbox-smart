@@ -8,7 +8,7 @@
   var DATA = G.DATA_DIR, MOD = G.MOD_DIR;
   var SETTINGS = DATA + "/settings.json";
   var CONFIG = DATA + "/config.json";
-  var ASSET_VER = "402";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
+  var ASSET_VER = "403";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
   var GENVER = 3;          // 生成器版本：配置结构一改就 +1，旧 config.json 会被自动重建
   var S = null;            // 当前 settings
   var appsLoaded = false;
@@ -178,6 +178,8 @@
     if ($("block-quic")) $("block-quic").checked = S.routing.block_quic !== false;
     if ($("force-proxy")) $("force-proxy").value = (S.routing.force_proxy || []).join("\n");
     if ($("force-direct")) $("force-direct").value = (S.routing.force_direct || []).join("\n");
+    if ($("block-ads")) $("block-ads").checked = S.routing.block_ads !== false;
+    if ($("ad-domains")) $("ad-domains").value = (S.routing.ad_domains || []).join("\n");
     renderNodeFields();
   }
 
@@ -232,6 +234,8 @@
     S.routing.udp = true;   // UDP 一律走代理（界面不再提供关闭项，关掉会让 QUIC/DNS 半残）
     S.routing.force_proxy = toList($("force-proxy"));
     S.routing.force_direct = toList($("force-direct"));
+    S.routing.block_ads = $("block-ads") ? $("block-ads").checked : true;
+    S.routing.ad_domains = toList($("ad-domains"));
   }
 
   function probeEngine() {
@@ -358,7 +362,7 @@
       $("dot").className = "dot" + (on ? " on" : "");
       $("pid").textContent = st.pid || "-";
       var engTxt = st.engine === "tun" ? "TUN" : (st.engine === "tproxy" ? "TPROXY" : (st.engine || "-"));
-      if (st.port) engTxt += /open/.test(st.port) ? " · 监听中" : " · 未监听";
+      if (st.port && st.engine) engTxt += /open/.test(st.port) ? " · 监听中" : " · 未监听";
       $("mode").textContent = engTxt;
       if (st.note) hint("hint", st.note, "");
       $("kver").textContent = st.kernel || "-";

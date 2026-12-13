@@ -57,10 +57,11 @@ function ensureBinary() {
 function ensureRules() {
   const dir = join(MOD, "rules");
   mkdirSync(dir, { recursive: true });
-  const need = [["sing-geosite", "geosite-cn"], ["sing-geoip", "geoip-cn"]];
+  const need = [["sing-geosite", "geosite-cn"], ["sing-geoip", "geoip-cn"], ["sing-geosite", "geosite-category-ads-all"]];
   for (const [repo, name] of need) {
     const out = join(dir, name + ".srs");
     if (existsSync(out) && statSync(out).size > 1000) { log("规则已存在:", name, statSync(out).size + "B"); continue; }
+    if (name === "geosite-category-ads-all") { /* 广告库，随便小一点也接受 */ }
     if (NO_DL) throw new Error("缺少规则 " + name + " 且指定了 --no-download");
     const url = `https://raw.githubusercontent.com/SagerNet/${repo}/rule-set/${name}.srs`;
     log("下载规则", url);
