@@ -37,6 +37,22 @@ show_all() {
   echo "exclude_uids（旧字段）  : [$(list_uids_key exclude_uids)]"
 }
 
+# 从 settings.json 取 uid 列表（仅 shell 端兜底用；运行时读的是 runtime.env）
+json_uids() {
+  tr -d '\r\n' < "$SETTINGS" 2>/dev/null \
+    | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p" \
+    | head -1 | tr -cd '0-9,' | tr ',' ' '
+}
+
+# 让 runtime.env 与 settings.json 保持一致（避免脚本读到旧名单）
+update_runtime_env() {
+  [ -f "$RUNTIME_ENV" ] || return 0
+  _ap=$(json_uids app_proxy); _ad=$(json_uids app_direct)
+  _tmp="$RUNTIME_ENV.$$"
+  { grep -v -e '^APP_PROXY=' -e '^APP_DIRECT=' "$RUNTIME_ENV"; echo "APP_PROXY=$_ap"; echo "APP_DIRECT=$_ad"; } > "$_tmp" 2>/dev/null && mv -f "$_tmp" "$RUNTIME_ENV"
+  log "setapps: runtime.env 已同步 proxy=[$_ap] direct=[$_ad]"
+}
+
 write_key() {
   _k=$1; _v=$2
   _tmp="$DATA_DIR/.settings.$$"
@@ -85,6 +101,7 @@ case "$ACT" in
     esac ;;
   *) echo "用法: setapps.sh show|proxy <uid...>|direct <uid...>|clear proxy|direct"; exit 1 ;;
 esac
+update_runtime_env      # 让脚本端（runtime.env）与 settings.json 同步
 echo
 # 1) 旧配置可能没有 force 入站（v0.2.6 之前生成的）→ 纯 shell 补上，改完自带 check 校验
 if [ -n "$(list_uids_key app_proxy)" ] && ! grep -q '"tag"[[:space:]]*:[[:space:]]*"tproxy-force"' "$CONF" 2>/dev/null; then

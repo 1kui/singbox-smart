@@ -356,11 +356,33 @@
     return cfg;
   }
 
+  // shell 专用键值文件（脚本端只读它，不再解析 JSON）
+  function buildRuntimeEnv(raw) {
+    var s = normalize(raw);
+    var eng = (s.engine.mode === "auto") ? (s.engine.resolved || "tun") : s.engine.mode;
+    return [
+      "ENGINE=" + eng,
+      "TPROXY_PORT=" + s.engine.tproxy_port,
+      "FORCE_PORT=" + s.engine.force_port,
+      "API_PORT=" + s.engine.api_port,
+      "LOG_LEVEL=" + (s.engine.log_level || "info"),
+      "STACK=" + (s.engine.stack || "gvisor"),
+      "MODE=" + (s.routing.mode || "split"),
+      "BLOCK_QUIC=" + (s.routing.block_quic ? 1 : 0),
+      "BLOCK_ADS=" + (s.routing.block_ads ? 1 : 0),
+      "APP_PROXY=" + (s.routing.app_proxy || []).join(" "),
+      "APP_DIRECT=" + (s.routing.app_direct || []).join(" "),
+      "AD_DOMAINS=" + (s.routing.ad_domains || []).join(" "),
+      "BYPASS_DOMAINS=" + (s.routing.bypass_domains || []).join(" ")
+    ].join("\n") + "\n";
+  }
+
   root.SBGen = {
     DEFAULTS: DEFAULTS,
     DATA_DIR: DATA_DIR,
     MOD_DIR: MOD_DIR,
     normalize: normalize,
-    buildConfig: buildConfig
+    buildConfig: buildConfig,
+    buildRuntimeEnv: buildRuntimeEnv
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

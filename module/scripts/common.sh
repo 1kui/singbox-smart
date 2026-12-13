@@ -51,7 +51,19 @@ dl_file() {
   return 1
 }
 
-# ---------- 配置读取（不用 jq，minisettings 只有一层键值） ----------
+# ============================================================
+# 运行时参数：由 WebUI / setapps.sh 在写 settings.json 的同时生成
+#   /data/adb/singbox-smart/runtime.env  （KEY=VALUE，shell 直接 source）
+# 目的：脚本端**不再用 sed/grep 去刮 JSON**（那样格式一变就崩，
+#       历史上"状态页显示未监听"就是引号被吃掉导致的）。
+# 老版本（没有 runtime.env）仍退化到 JSON 解析，保证升级平滑。
+# ============================================================
+RUNTIME_ENV=$DATA_DIR/runtime.env
+if [ -f "$RUNTIME_ENV" ]; then
+  . "$RUNTIME_ENV"
+fi
+
+# ---------- 老兼容：JSON 文本解析（仅当 runtime.env 缺失时用） ----------
 # jget <file> <key>  —— 读单行 JSON 值（字符串/数字/布尔），失败输出空
 jget() {
   [ -f "$1" ] || return 1

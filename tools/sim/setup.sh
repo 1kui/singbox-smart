@@ -10,6 +10,12 @@ find "$MOD" -name '*.sh' -print0 | xargs -0 sed -i \
   -e "s#/dev/net/tun#$ROOT/dev/net/tun#g" \
   -e "s#/dev/tun#$ROOT/dev/tun#g"
 node -e 'const fs=require("fs");const s=JSON.parse(fs.readFileSync("module/config/settings.json","utf8"));s.routing.app_proxy=[10123,10124];s.routing.app_direct=[10145];fs.writeFileSync(process.argv[1],JSON.stringify(s,null,2))' "$DATA/settings.json"
+# 像 WebUI 那样同时生成 runtime.env（脚本端只读它，不解析 JSON）
+node -e '
+const fs=require("fs");require("./module/webroot/gen.js");
+const s=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+fs.writeFileSync(process.argv[2], globalThis.SBGen.buildRuntimeEnv(s));
+' "$DATA/settings.json" "$DATA/runtime.env"
 echo 0 > "$ROOT/fakeproc/ipv6/conf/all/disable_ipv6"
 cp "$(dirname "$0")/iptables_stub.sh" "$BIN/iptables"
 cp "$(dirname "$0")/ip_stub.sh" "$BIN/ip"

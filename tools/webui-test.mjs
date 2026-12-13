@@ -59,6 +59,8 @@ function runCmd(cmd) {
   CALLS.push(cmd);
   // 热更新组合命令：两个 heredoc + apply.sh
   if (cmd.indexOf("scripts/apply.sh") >= 0) {
+    const h3b = /cat > '([^']+)' <<'SBE3'\n([\s\S]*?)\nSBE3\n/.exec(cmd);
+    if (h3b) FILES.set(h3b[1], h3b[2] + "\n");
     const h1 = /cat > '([^']+)' <<'SBE1'\n([\s\S]*?)\nSBE1\n/.exec(cmd);
     const h2 = /cat > '([^']+)' <<'SBE2'\n([\s\S]*?)\nSBE2\n/.exec(cmd);
     if (h1) FILES.set(DATA + "/settings.json", h1[2] + "\n");
@@ -75,6 +77,8 @@ function runCmd(cmd) {
   if (cmd.indexOf("apply-rules.sh") >= 0) {
     const h1 = /cat > '([^']+)' <<'SBE1'\n([\s\S]*?)\nSBE1\n/.exec(cmd);
     if (h1) FILES.set(DATA + "/settings.json", h1[2] + "\n");
+    const h3 = /cat > '([^']+)' <<'SBE3'\n([\s\S]*?)\nSBE3\n/.exec(cmd);
+    if (h3) FILES.set(h3[1], h3[2] + "\n");
     return { code: 0, out: "OK: 规则已刷新 直连=[10123] 强制代理=[10348 10501]", err: "" };
   }
   if (cmd.indexOf("stat -c %Y") >= 0) return { code: 0, out: "3\n---\nHAVE\n---\n100\n200", err: "" };
@@ -191,6 +195,7 @@ const s3 = JSON.parse(FILES.get(DATA + "/settings.json"));
 eq("app_proxy 有 2 个（10501/10348）", (s3.routing.app_proxy||[]).sort(), [10348, 10501]);
 eq("app_direct 有 1 个（10123）", s3.routing.app_direct, [10123]);
 ok("空的选项（默认）不会进任何名单", (s3.routing.app_proxy||[]).indexOf(10999) < 0);
+ok("同时写出了 runtime.env（脚本端不再解析 JSON）", /^APP_PROXY=10501 10348$/m.test(FILES.get(DATA + "/runtime.env") || ""), (FILES.get(DATA + "/runtime.env")||"").split("\n").slice(0,4).join(" | "));
 ok("只改名单时不重启核心（走 apply-rules）", CALLS.some(c => c.indexOf("apply-rules.sh") >= 0), "apply-rules 调用 "+CALLS.filter(c=>c.indexOf("apply-rules.sh")>=0).length+" 次");
 
 console.log(`\n===== PASS=${PASS} FAIL=${FAIL} =====`);

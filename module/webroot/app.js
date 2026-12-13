@@ -8,7 +8,7 @@
   var DATA = G.DATA_DIR, MOD = G.MOD_DIR;
   var SETTINGS = DATA + "/settings.json";
   var CONFIG = DATA + "/config.json";
-  var ASSET_VER = "403";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
+  var ASSET_VER = "404";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
   var GENVER = 3;          // 生成器版本：配置结构一改就 +1，旧 config.json 会被自动重建
   var S = null;            // 当前 settings
   var appsLoaded = false;
@@ -263,6 +263,7 @@
     try { cfg = G.buildConfig(S); } catch (e) { return Promise.reject(new Error("配置生成失败: " + e.message)); }
     return writeFile(SETTINGS, JSON.stringify(S, null, 2))
       .then(function (ok) { if (!ok) throw new Error("写 settings.json 失败"); return writeFile(CONFIG, JSON.stringify(cfg, null, 2)); })
+      .then(function () { return writeFile(DATA + "/runtime.env", G.buildRuntimeEnv(S)); })
       .then(function (ok) { if (!ok) throw new Error("写 config.json 失败"); return writeFile(DATA + "/genver", String(GENVER)); })
       .then(function () {
         return readFile(CONFIG).then(function (txt) {
@@ -301,6 +302,7 @@
     var base = DATA + "/.apply-settings.json";
     var cmd = "cat > '" + base + "' <<'SBE1'\n" + sj + "\nSBE1\n" +
               "mv -f '" + base + "' '" + SETTINGS + "'\n" +
+              "cat > '" + DATA + "/runtime.env' <<'SBE3'\n" + G.buildRuntimeEnv(S) + "SBE3\n" +
               "sh " + MOD + "/scripts/apply-rules.sh";
     return exec(cmd).then(function (r) {
       var out = String(r.out || "").trim();
@@ -325,6 +327,7 @@
       var cmd =
         "cat > '" + base + "settings.json' <<'SBE1'\n" + sj + "\nSBE1\n" +
         "cat > '" + base + "config.json' <<'SBE2'\n" + cj + "\nSBE2\n" +
+        "cat > '" + DATA + "/runtime.env' <<'SBE3'\n" + G.buildRuntimeEnv(S) + "SBE3\n" +
         "sh " + MOD + "/scripts/apply.sh '" + base + "settings.json' '" + base + "config.json'";
 
       return exec(cmd).then(function (r) {

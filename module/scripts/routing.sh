@@ -24,11 +24,28 @@ PREF=15900
 
 PRIVATE_NETS="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4 255.255.255.255/32"
 
-# ---------- settings ----------
-sget() { jget "$SETTINGS" "$1" 2>/dev/null; }
+# ---------- 运行时参数（优先 runtime.env；缺失才退回 JSON 文本解析）----------
+sget() {
+  # 显式映射，不用 eval，键名一目了然
+  case "$1" in
+    tproxy_port) echo "${TPROXY_PORT:-17890}" ;;
+    force_port)  echo "${FORCE_PORT:-17995}" ;;
+    api_port)    echo "${API_PORT:-17892}" ;;
+    block_quic)  if [ -n "${BLOCK_QUIC+x}" ]; then [ "$BLOCK_QUIC" = "1" ] && echo true || echo false; else jget "$SETTINGS" block_quic 2>/dev/null; fi ;;
+    block_ads)   if [ -n "${BLOCK_ADS+x}" ];  then [ "$BLOCK_ADS" = "1" ] && echo true || echo false;  else jget "$SETTINGS" block_ads 2>/dev/null;  fi ;;
+    *)           jget "$SETTINGS" "$1" 2>/dev/null ;;
+  esac
+}
 # 从 settings.json 里读一个 UID 数组。注意 WebUI 写的 JSON 是多行格式
 # （每个元素一行），所以先把换行压平再匹配。
 list_uids_key() {
+  # 首选 runtime.env 里的现成值（空格分隔，无需解析）
+  case "$1" in
+    app_proxy)  [ -n "${APP_PROXY+x}" ]  && { echo "$APP_PROXY";  return 0; } ;;
+    app_direct) [ -n "${APP_DIRECT+x}" ] && { echo "$APP_DIRECT"; return 0; } ;;
+    exclude_uids) [ -n "${APP_DIRECT+x}" ] && { echo "$APP_DIRECT"; return 0; } ;;
+  esac
+  # 兼容老配置：从 JSON 文本里取（仅升级过渡期会走到这里）
   [ -f "$SETTINGS" ] || return 0
   tr -d '\r\n' < "$SETTINGS" \
     | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p" \

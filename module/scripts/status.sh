@@ -11,14 +11,14 @@ fi
 echo "kernel=$(uname -r)"
 echo "version=$_ver"
 # 端口状态只探一次（每次探测都要读 /proc/net/tcp*）
-_open=0
+# 引擎：以 start.sh 写下的 state 为准（不解析任何配置文件）
+_eng=""
+[ -f "$STATE" ] && _eng=$(sed -n 's/^engine=//p' "$STATE" 2>/dev/null | head -1)
+[ -n "$_eng" ] || _eng="${ENGINE:-}"
+[ -n "$_eng" ] && echo "engine=$_eng"
 _is_tun=0
-# 注意：这里必须带引号，否则匹配不到 JSON 里的 "type": "tun"（曾经的显示 bug）
-if grep -q '"type"[[:space:]]*:[[:space:]]*"tun"' "$CONF" 2>/dev/null; then
-  _is_tun=1; echo "engine=tun"
-elif grep -q '"type"[[:space:]]*:[[:space:]]*"tproxy"' "$CONF" 2>/dev/null; then
-  echo "engine=tproxy"
-fi
+[ "$_eng" = "tun" ] && _is_tun=1
+_open=0
 if [ "$_is_tun" = 1 ]; then
   ip link show 2>/dev/null | grep -q "tun" && _open=1     # TUN 模式看网卡而不是端口
 else
