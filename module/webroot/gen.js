@@ -244,9 +244,14 @@
     ];
     // fakeip 只支持 A/AAAA；HTTPS(65)/其它类型交给 final(dns-cn) 解析，
     // 否则会出现 "only IP queries are supported by fakeip" 的解析失败
-    // HTTPS(65) 记录里带真实 ipv4hint/ipv6hint，App 会直接连那些真实 IP（绕过 fakeip）
-    // → 直接 reject，让 App 回落到 A/AAAA（都是假地址，全程走代理）
+    // ===== DNS 分流规则（顺序即优先级，别乱改）=====
+    // ① 国内域名 → 本地 DNS 直接给【真实 IP】：这类域名后面要路由到 direct，
+    //    如果给了 fake IP，sing-box 会报
+    //    "a resolve action is required before routing to outbound/direct" 并拒绝连接
+    // ② 其余域名 → fakeip（假地址，按域名走代理，免疫 DNS 投毒）
+    // ③ HTTPS(65) 记录带真实 ipv4hint/ipv6hint，会绕过 fakeip → 直接拒绝
     var dnsRules = [
+      { rule_set: ["geosite-cn"], server: "dns-cn" },
       { query_type: ["HTTPS"], action: "reject" },
       { query_type: ["A"], server: "dns-fakeip" }
     ];
