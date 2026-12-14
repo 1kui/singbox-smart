@@ -45,6 +45,28 @@ jobs:
           chmod 0755 ../module/bin/sbctl
           ls -lh ../module/bin/sbctl
 
+      # ---------- 配置生成等价性门禁（gen.js vs sbctl genconfig）----------
+      # 配置生成正在从 JS 搬进 Rust，两边一旦语义漂移，真机表现是"保存了没变/域名直连失效"，
+      # 必须在这里拦住。gen.js 走 node:vm，Rust 走 host 构建产物，两边输出做语义比对。
+      - name: 构建 host 版 sbctl（用于等价性比对）
+        run: |
+          cargo build --release --manifest-path rust/Cargo.toml
+          ls -lh rust/target/release/sbctl
+
+      - name: 拉取 x86_64 sing-box（仅用于 check）
+        run: |
+          mkdir -p .work
+          curl -sL -o /tmp/sb.tar.gz "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-linux-amd64.tar.gz"
+          tar -xzf /tmp/sb.tar.gz -C .work
+          mv .work/sing-box-1.14.9-linux-amd64 .work/sb-x64
+          ./.work/sb-x64/sing-box version
+
+      - name: 配置生成等价性（12 组用例，0 差异才通过）
+        run: |
+          SBCTL="$PWD/rust/target/release/sbctl" \
+          SINGBOX="$PWD/.work/sb-x64/sing-box" \
+          node tools/gen-parity.mjs --all
+
       - name: 读取 sing-box 版本
         id: ver
         run: |

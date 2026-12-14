@@ -1,0 +1,40 @@
+iptables -t mangle -N SBX_PRE
+iptables -t mangle -A SBX_PRE -m conntrack --ctdir REPLY -j ACCEPT
+iptables -t mangle -A SBX_PRE -d 0.0.0.0/8 -j RETURN
+iptables -t mangle -A SBX_PRE -d 10.0.0.0/8 -j RETURN
+iptables -t mangle -A SBX_PRE -d 100.64.0.0/10 -j RETURN
+iptables -t mangle -A SBX_PRE -d 127.0.0.0/8 -j RETURN
+iptables -t mangle -A SBX_PRE -d 169.254.0.0/16 -j RETURN
+iptables -t mangle -A SBX_PRE -d 172.16.0.0/12 -j RETURN
+iptables -t mangle -A SBX_PRE -d 192.168.0.0/16 -j RETURN
+iptables -t mangle -A SBX_PRE -d 224.0.0.0/4 -j RETURN
+iptables -t mangle -A SBX_PRE -d 240.0.0.0/4 -j RETURN
+iptables -t mangle -A SBX_PRE -d 255.255.255.255/32 -j RETURN
+iptables -t mangle -A SBX_PRE -m mark --mark 0x2000000/0x2000000 -p tcp -j TPROXY --on-port 17995 --tproxy-mark 0x1000000/0x1000000
+iptables -t mangle -A SBX_PRE -m mark --mark 0x2000000/0x2000000 -p udp -j TPROXY --on-port 17995 --tproxy-mark 0x1000000/0x1000000
+iptables -t mangle -A SBX_PRE -p tcp -j TPROXY --on-port 17890 --tproxy-mark 0x1000000/0x1000000
+iptables -t mangle -A SBX_PRE -p udp -j TPROXY --on-port 17890 --tproxy-mark 0x1000000/0x1000000
+iptables -t mangle -I PREROUTING -j SBX_PRE
+iptables -t mangle -N SBX_OUT
+iptables -t mangle -A SBX_OUT -m mark --mark 0x1000000/0x1000000 -j RETURN
+iptables -t mangle -A SBX_OUT -o lo -j RETURN
+iptables -t mangle -A SBX_OUT -m owner --uid-owner 0 -j RETURN
+iptables -t mangle -A SBX_OUT -m owner --uid-owner 10145 -j RETURN
+iptables -t mangle -A SBX_OUT -m owner --uid-owner 10123 -j MARK --set-xmark 0x3000000/0x3000000
+iptables -t mangle -A SBX_OUT -m owner --uid-owner 10124 -j MARK --set-xmark 0x3000000/0x3000000
+iptables -t mangle -A SBX_OUT -d 0.0.0.0/8 -j RETURN
+iptables -t mangle -A SBX_OUT -d 10.0.0.0/8 -j RETURN
+iptables -t mangle -A SBX_OUT -d 100.64.0.0/10 -j RETURN
+iptables -t mangle -A SBX_OUT -d 127.0.0.0/8 -j RETURN
+iptables -t mangle -A SBX_OUT -d 169.254.0.0/16 -j RETURN
+iptables -t mangle -A SBX_OUT -d 172.16.0.0/12 -j RETURN
+iptables -t mangle -A SBX_OUT -d 192.168.0.0/16 -j RETURN
+iptables -t mangle -A SBX_OUT -d 224.0.0.0/4 -j RETURN
+iptables -t mangle -A SBX_OUT -d 240.0.0.0/4 -j RETURN
+iptables -t mangle -A SBX_OUT -d 255.255.255.255/32 -j RETURN
+iptables -t mangle -A SBX_OUT -j MARK --set-xmark 0x1000000/0x1000000
+iptables -t mangle -I OUTPUT -j SBX_OUT
+iptables -A OUTPUT -d 127.0.0.1 -p tcp -m owner --uid-owner 0 --dport 17890 -j REJECT
+iptables -N SBX_QUIC
+iptables -A SBX_QUIC -p udp -d 198.18.0.0/15 -j REJECT --reject-with icmp-port-unreachable
+iptables -I OUTPUT -j SBX_QUIC
