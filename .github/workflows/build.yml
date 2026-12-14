@@ -87,8 +87,16 @@ jobs:
       - name: 构建 sbproxy（自研极简内核）+ 单元测试
         run: |
           NDK="${{ steps.ndk.outputs.ndk-path }}"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
-          export AR_aarch64_linux_android="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export PATH="$BIN:$PATH"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$BIN/llvm-ar"
+          # ring(rustls 的加密后端) 用 cc-rs 找 C 编译器，它只认 aarch64-linux-android-clang 这个名字
+          ln -sf aarch64-linux-android24-clang "$BIN/aarch64-linux-android-clang"
+          ln -sf aarch64-linux-android24-clang++ "$BIN/aarch64-linux-android-clang++"
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$BIN/aarch64-linux-android24-clang++"
+          export CFLAGS_aarch64_linux_android="-O2"
           cargo test --release --manifest-path rust/sbproxy/Cargo.toml
           cargo build --release --manifest-path rust/sbproxy/Cargo.toml --target aarch64-linux-android
           mkdir -p module/bin
