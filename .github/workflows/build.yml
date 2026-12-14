@@ -61,6 +61,15 @@ jobs:
           mv .work/sing-box-1.14.9-linux-amd64 .work/sb-x64
           ./.work/sb-x64/sing-box version
 
+      - name: 准备 rule-set（.srs 不进 git，等价性校验需要）
+        run: |
+          mkdir -p module/rules
+          B=https://raw.githubusercontent.com/SagerNet
+          curl -sfL -o module/rules/geosite-cn.srs "$B/sing-geosite/rule-set/geosite-cn.srs"
+          curl -sfL -o module/rules/geoip-cn.srs "$B/sing-geoip/rule-set/geoip-cn.srs"
+          curl -sfL -o module/rules/geosite-category-ads-all.srs "$B/sing-geosite/rule-set/geosite-category-ads-all.srs"
+          ls -l module/rules/
+
       - name: 配置生成等价性（12 组用例，0 差异才通过）
         run: |
           SBCTL="$PWD/rust/target/release/sbctl" \
