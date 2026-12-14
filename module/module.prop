@@ -1,6 +1,6 @@
 id=singbox-smart
 name=sing-box 智能分流
-version=v1.0.7
-versionCode=1007
+version=v1.1.0
+versionCode=1100
 author=JOX
 description=root 层透明代理（无 VPN 图标）：sing-box 全机分流，国内直连/国外走代理。WebUI 配置节点与规则。

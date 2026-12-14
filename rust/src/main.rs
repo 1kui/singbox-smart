@@ -926,7 +926,21 @@ fn build_config(raw: &Value) -> Result<Value, String> {
      *   ④ 双栈都要给假地址：只给 A 的话双栈 App 会先试 IPv6 等到超时（"十几秒才开"）
      *      TPROXY 例外：只接管 v4，给 v6 假地址就是黑洞 → AAAA 直接 reject
      */
-    let mut servers = vec![dns_server("dns-cn", &rt["dns_cn"], "direct", None)];
+    // dns-cn 若是域名形式 DoH（如 https://dns.xx/dns-query），必须给 domain_resolver，
+    // 否则 sing-box 报 missing domain resolver for domain server address（核心起不来）
+    let dns_cn_raw = rt["dns_cn"].as_str().unwrap_or("");
+    let dns_cn_is_domain = dns_cn_raw.starts_with("http://") || dns_cn_raw.starts_with("https://");
+    let mut servers: Vec<Value> = Vec::new();
+    if dns_cn_is_domain {
+        servers.push(json!({"type": "udp", "tag": "dns-boot", "server": "223.5.5.5"}));
+    }
+    servers.push(dns_server(
+        "dns-cn",
+        &rt["dns_cn"],
+        "direct",
+        if dns_cn_is_domain { Some("dns-boot") } else { None },
+    ));
+    let _ = &mut servers;
     if engine == "tun" {
         servers.push(
             json!({"type": "fakeip", "tag": "dns-fakeip", "inet4_range": "198.18.0.0/15", "inet6_range": "fc00::/18"}),
@@ -1381,8 +1395,25 @@ fn cmd_apply(settings: &str, config: &str) -> i32 {
         println!("ERR: 写入 settings.json 失败");
         return 1;
     }
+    // 关键：先备份旧配置，再校验新配置；校验不过就回滚
+    // —— 否则一份坏配置被激活，表现是"核心起不来 / 全断网"，比"没生效"严重得多
+    let bak = p.conf.with_extension("json.prev");
+    let had_old = p.conf.exists();
+    if had_old {
+        let _ = fs::copy(&p.conf, &bak);
+    }
     if fs::copy(config, &p.conf).is_err() {
         println!("ERR: 写入 config.json 失败");
+        return 1;
+    }
+    if cmd_check_config() != 0 {
+        if had_old {
+            let _ = fs::copy(&bak, &p.conf);
+            println!("ERR: 新配置未通过 sing-box check，已回滚到上一份配置");
+        } else {
+            let _ = fs::remove_file(&p.conf);
+            println!("ERR: 新配置未通过 sing-box check，已删除");
+        }
         return 1;
     }
     // 同步 runtime.env（shell 侧只读它）

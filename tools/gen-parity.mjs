@@ -128,6 +128,15 @@ export const REQUIRED_CASES = [
 /** 附加用例：协议族、传输层、auto 引擎、脏数据（--all 才跑） */
 export const EXTRA_CASES = [
   {
+    name: 'x7-dns-doh-domain',
+    why: 'dns_cn 填域名形式 DoH（必须自动补 dns-boot 引导解析器，否则核心起不来）',
+    settings: {
+      engine: { mode: 'tun', stack: 'gvisor' },
+      node: NODE_TROJAN,
+      routing: { mode: 'split', block_ads: false, dns_cn: 'https://dns.example.cn/dns-query' },
+    },
+  },
+  {
     name: 'x1-ss-2022',
     why: 'shadowsocks 2022（没有 TLS 段，method/password 直出）',
     settings: {

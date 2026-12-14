@@ -235,13 +235,16 @@
     // ② fakeip 让 App 拿到假地址，sing-box 按【域名】出站，由服务器解析 → 免疫投毒
     // ③ 必须【双栈】都给假地址：手机是双栈网络，若只给 A 而 AAAA 被丢/拒，
     //    App 会先试 IPv6 等超时，表现为“等十几秒才打开”
-    var servers = [
-      dnsServer("dns-cn", rt.dns_cn, "direct", null),
-      (engine === "tun")
-        ? { type: "fakeip", tag: "dns-fakeip", inet4_range: "198.18.0.0/15", inet6_range: "fc00::/18" }
-        // TPROXY 只接管 IPv4：不能再给 v6 假地址，否则 v6 流量无人接管（黑洞 → 表现为“连不上”）
-        : { type: "fakeip", tag: "dns-fakeip", inet4_range: "198.18.0.0/15" }
-    ];
+    // dns-cn 若填的是域名形式 DoH（https://dns.xx/dns-query），必须给 domain_resolver，
+    // 否则 sing-box 直接报 missing domain resolver for domain server address（起不来）
+    var dnsCnIsDomain = /^https?:\/\//.test(String(rt.dns_cn || ""));
+    var servers = [];
+    if (dnsCnIsDomain) servers.push({ type: "udp", tag: "dns-boot", server: "223.5.5.5" });
+    servers.push(dnsServer("dns-cn", rt.dns_cn, "direct", dnsCnIsDomain ? "dns-boot" : null));
+    // TUN 引擎才给 v6 假地址；TPROXY 只接管 IPv4，给了 v6 假地址就是黑洞（实测“连不上”）
+    servers.push(engine === "tun"
+      ? { type: "fakeip", tag: "dns-fakeip", inet4_range: "198.18.0.0/15", inet6_range: "fc00::/18" }
+      : { type: "fakeip", tag: "dns-fakeip", inet4_range: "198.18.0.0/15" });
     // fakeip 只支持 A/AAAA；HTTPS(65)/其它类型交给 final(dns-cn) 解析，
     // 否则会出现 "only IP queries are supported by fakeip" 的解析失败
     // ===== DNS 分流规则（顺序即优先级，别乱改）=====
