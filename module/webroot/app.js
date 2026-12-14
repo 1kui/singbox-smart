@@ -8,7 +8,7 @@
   var DATA = G.DATA_DIR, MOD = G.MOD_DIR;
   var SETTINGS = DATA + "/settings.json";
   var CONFIG = DATA + "/config.json";
-  var ASSET_VER = "502";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
+  var ASSET_VER = "503";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
   var GENVER = 3;          // 生成器版本：配置结构一改就 +1，旧 config.json 会被自动重建
   var S = null;            // 当前 settings
   var appsLoaded = false;
@@ -240,7 +240,7 @@
   }
 
   function probeEngine() {
-    if (S.engine.mode !== "auto" || S.engine.resolved) return Promise.resolve();
+    if (S.engine.mode !== "auto") return Promise.resolve();   // auto 每次应用都重新探测，避免卡在旧的 resolved
     return exec("sh " + MOD + "/scripts/probe.sh").then(function (r) {
       var rec = "";
       (r.out || "").split("\n").forEach(function (ln) {

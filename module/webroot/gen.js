@@ -234,11 +234,16 @@
     //    App 会先试 IPv6 等超时，表现为“等十几秒才打开”
     var servers = [
       dnsServer("dns-cn", rt.dns_cn, "direct", null),
-      { type: "fakeip", tag: "dns-fakeip", inet4_range: "198.18.0.0/15", inet6_range: "fc00::/18" }
+      (engine === "tun")
+        ? { type: "fakeip", tag: "dns-fakeip", inet4_range: "198.18.0.0/15", inet6_range: "fc00::/18" }
+        // TPROXY 只接管 IPv4：不能再给 v6 假地址，否则 v6 流量无人接管（黑洞 → 表现为“连不上”）
+        : { type: "fakeip", tag: "dns-fakeip", inet4_range: "198.18.0.0/15" }
     ];
-    var dnsRules = [
-      { query_type: ["A", "AAAA", "HTTPS"], server: "dns-fakeip" }
-    ];
+    // fakeip 只支持 A/AAAA；HTTPS(65)/其它类型交给 final(dns-cn) 解析，
+    // 否则会出现 "only IP queries are supported by fakeip" 的解析失败
+    var dnsRules = [{ query_type: ["A"], server: "dns-fakeip" }];
+    if (engine === "tun") dnsRules.unshift({ query_type: ["AAAA"], server: "dns-fakeip" });
+    else dnsRules.unshift({ query_type: ["AAAA"], action: "reject" });   // tproxy 只走 v4
     cfg.dns = {
       servers: servers,
       rules: dnsRules,
