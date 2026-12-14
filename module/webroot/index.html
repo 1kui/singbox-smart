@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="sb-asset-ver" content="300">
 <title>sing-box 智能分流</title>
-<link rel="stylesheet" href="style.css?v=504">
+<link rel="stylesheet" href="style.css?v=505">
 </head>
 <body>
 
@@ -58,11 +58,11 @@
         <div class="field">
           <label>TUN 网络栈</label>
           <select id="engine-stack">
-            <option value="system">system（默认，吞吐更高）</option>
-            <option value="gvisor">gvisor（兼容性更好）</option>
+            <option value="gvisor">gvisor（默认，稳）</option>
+            <option value="system">system（吞吐略高，但可能丢 DNS 劫持）</option>
           </select>
         </div>
-        <div class="hint">system 栈走内核转发、速度更快；若某些 App 异常（丢包/卡顿）可切回 gvisor。</div>
+        <div class="hint">默认用 gvisor（纯用户态、最稳）。切 system 若出现大量 <code>missing fakeip record</code> 报错，说明该设备 system 栈不能正确劫持 DNS，请切回 gvisor。</div>
       </div>
     </div>
 
@@ -223,9 +223,9 @@
 
 <div id="toast" class="toast"></div>
 
-<script>window.SB_PAGE_VER = "504";</script>
-<script src="gen.js?v=504"></script>
-<script src="link.js?v=504"></script>
-<script src="app.js?v=504"></script>
+<script>window.SB_PAGE_VER = "505";</script>
+<script src="gen.js?v=505"></script>
+<script src="link.js?v=505"></script>
+<script src="app.js?v=505"></script>
 </body>
 </html>

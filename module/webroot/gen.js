@@ -20,7 +20,10 @@
       dns_port: 17891,
       api_port: 17892,
       log_level: "info",
-      stack: "system"        // system（默认，吞吐更高） | gvisor（兼容性更好）
+      // 默认 gvisor：实测 system 栈在 Android TUN 上会丢 DNS 劫持 →
+      // 出现大量 "router: missing fakeip record"（App 拿着假 IP 却查不到域名）→ 类断网
+      // 想要更高吞吐可手动切 system，但请先在状态页确认 fakeip 正常
+      stack: "gvisor"        // gvisor（默认，稳） | system（快但不稳）
     },
     node: {
       type: "vless",
