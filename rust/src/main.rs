@@ -1406,7 +1406,7 @@ fn cmd_apply(settings: &str, config: &str) -> i32 {
         println!("ERR: 写入 config.json 失败");
         return 1;
     }
-    if cmd_check_config() != 0 {
+    if cmd_check_config(None) != 0 {
         if had_old {
             let _ = fs::copy(&bak, &p.conf);
             println!("ERR: 新配置未通过 sing-box check，已回滚到上一份配置");
