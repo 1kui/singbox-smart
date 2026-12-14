@@ -1,43 +1,35 @@
 #!/system/bin/sh
 # ============================================================
-# service.sh —— 开机自启（Nova/KSU late_start，后台执行）
+# service.sh —— KSU 开机钩子（只做三件事，其余交给 Rust daemon）
+#   1) 等开机完成  2) 按自启开关置 enabled  3) 拉起 sbctl daemon
 # ============================================================
 MODDIR=${0%/*}
-[ -f "$MODDIR/scripts/common.sh" ] || MODDIR=/data/adb/modules/singbox-smart
-. "$MODDIR/scripts/common.sh"
+[ -f "$MODDIR/bin/sbctl" ] || MODDIR=/data/adb/modules/singbox-smart
+DATA=/data/adb/singbox-smart
+B="$MODDIR/bin/sbctl"
+[ -x "$B" ] || exit 0
+mkdir -p "$DATA/run" "$DATA/logs" "$DATA/rules" 2>/dev/null
 
-log "service.sh 启动等待 boot_completed"
 i=0
 while [ "$(getprop sys.boot_completed)" != "1" ] && [ $i -lt 120 ]; do sleep 2; i=$((i+1)); done
 sleep 3
 
-# 1) 先确保守护进程在线（init 血统的子进程，面具 App 关掉也不受影响）
-if ensure_supervisor; then log "supervisor 已在线 pid=$(sup_pid)"; else log "supervisor 启动失败"; fi
-# 网络切换监听（换 Wi-Fi/流量后自动重建 bypass 规则）
-if ensure_netwatch; then log "netwatch 已在线 pid=$(netwatch_pid)"; else log "netwatch 启动失败（降级：无换网自动重刷）"; fi
-# 网络切换监听（换 Wi-Fi/流量后自动重建 bypass 规则）
-if ensure_netwatch; then log "netwatch 已在线 pid=$(netwatch_pid)"; else log "netwatch 启动失败（降级：无换网自动重刷）"; fi
-
-# 2) 自启开关：关掉就把用户意图置 0（守护会负责收工）
-if [ "$(jget "$SETTINGS" autostart)" = "false" ]; then
-  log "autostart=false：本次开机不自动开代理"
-  echo 0 > "$DATA_DIR/enabled"
-  exit 0
+# 自启开关：读 runtime.env（KEY=VALUE，不解析 JSON）
+AUTOSTART=1
+[ -f "$DATA/runtime.env" ] && . "$DATA/runtime.env"
+if [ "$AUTOSTART" = "0" ]; then
+  echo 0 > "$DATA/enabled"
+  echo "$(date '+%F %T') service: autostart=0，不自动开代理" >> "$DATA/logs/service.log"
+else
+  [ -f "$DATA/enabled" ] || echo 1 > "$DATA/enabled"
 fi
 
-# 3) 没有配置就等着（用户先在 WebUI 保存）
-[ -f "$CONF" ] || { log "没有 config.json，等用户在 WebUI 里保存"; exit 0; }
-
-# 4) 有配置且用户上次是开的 → 置 1，交给守护拉起
-echo 1 > "$DATA_DIR/enabled"
-
-# 等网络（最多约 60s）
-i=0
-while [ $i -lt 20 ]; do
-  ping -c 1 -W 1 "$(jget "$SETTINGS" dns_cn)" >/dev/null 2>&1 && break
-  i=$((i+1)); sleep 3
-done
-
-log "调用 start.sh"
-sh "$MODDIR/scripts/start.sh" >> "$SERVICELOG" 2>&1
+# 拉起 daemon（幂等）
+P="$DATA/run/supervisor.pid"
+if [ -f "$P" ] && kill -0 "$(cat "$P" 2>/dev/null)" 2>/dev/null; then exit 0; fi
+if command -v setsid >/dev/null 2>&1; then
+  setsid "$B" daemon >/dev/null 2>&1 &
+else
+  nohup "$B" daemon >/dev/null 2>&1 &
+fi
 exit 0

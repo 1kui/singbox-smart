@@ -19,6 +19,32 @@ jobs:
         with:
           node-version: "20"
 
+      # ---------- Rust 控制面（sbctl）----------
+      - name: 安装 NDK
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27d
+          add-to-path: false
+
+      - name: 缓存 cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: 构建 sbctl（aarch64-linux-android）
+        run: |
+          rustup target add aarch64-linux-android
+          NDK="${{ steps.ndk.outputs.ndk-path }}"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+          cd rust
+          cargo build --release --target aarch64-linux-android
+          mkdir -p ../module/bin
+          cp target/aarch64-linux-android/release/sbctl ../module/bin/sbctl
+          chmod 0755 ../module/bin/sbctl
+          ls -lh ../module/bin/sbctl
+
       - name: 读取 sing-box 版本
         id: ver
         run: |
@@ -34,6 +60,16 @@ jobs:
         run: |
           ls -lh dist/
           node tools/verify-dist.mjs
+          node -e '
+            const {verifyZip}=await import("./tools/zip.mjs");
+            const fs=await import("node:fs");
+            const f=fs.readdirSync("dist").find(n=>n.endsWith(".zip"));
+            const names=verifyZip("dist/"+f).map(x=>x.name);
+            for (const need of ["module.prop","customize.sh","service.sh","webroot/index.html","bin/sing-box","bin/sbctl"]) {
+              if(!names.includes(need)) { console.error("缺少",need); process.exit(1); }
+            }
+            console.log("产物校验通过:", f);
+          ' --input-type=module
 
       - uses: actions/upload-artifact@v4
         with:

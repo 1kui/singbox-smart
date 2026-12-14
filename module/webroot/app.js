@@ -8,7 +8,7 @@
   var DATA = G.DATA_DIR, MOD = G.MOD_DIR;
   var SETTINGS = DATA + "/settings.json";
   var CONFIG = DATA + "/config.json";
-  var ASSET_VER = "404";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
+  var ASSET_VER = "500";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
   var GENVER = 3;          // 生成器版本：配置结构一改就 +1，旧 config.json 会被自动重建
   var S = null;            // 当前 settings
   var appsLoaded = false;
@@ -172,6 +172,7 @@
   function applyToUi() {
     $("autostart").checked = !!S.autostart;
     $("engine-mode").value = S.engine.mode;
+    if ($("engine-stack")) $("engine-stack").value = S.engine.stack || "system";
     $("node-type").value = S.node.type;
     $("route-mode").value = S.routing.mode;
     $("dns-cn").value = S.routing.dns_cn;
@@ -279,6 +280,7 @@
   // 一次收集所有页面的改动（对应唯一的“保存并应用”按钮）
   function collectAll() {
     if ($("engine-mode")) S.engine.mode = $("engine-mode").value;
+    if ($("engine-stack")) S.engine.stack = $("engine-stack").value;
     if ($("route-mode")) collectRoute();
     if (appsLoaded) {
       var ap = [], ad = [];

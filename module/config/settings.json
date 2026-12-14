@@ -8,7 +8,7 @@
     "dns_port": 17891,
     "api_port": 17892,
     "log_level": "info",
-    "stack": "gvisor",
+    "stack": "system",
     "force_port": 17995
   },
   "node": {

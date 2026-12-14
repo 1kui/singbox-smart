@@ -1,0 +1,15 @@
+[package]
+name = "sbctl"
+version = "0.1.0"
+edition = "2021"
+description = "sing-box 智能分流 · 控制面（KSU/Nova 模块用）"
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

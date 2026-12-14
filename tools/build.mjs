@@ -93,20 +93,25 @@ function normalize() {
 
 /* ---------- 3. 语法自检 ---------- */
 function selfCheck() {
+  // Rust 控制面（CI 先编译再打包；本地构建需要先 cargo build）
+  if (!existsSync(join(MOD, "bin/sbctl"))) {
+    log("警告: module/bin/sbctl 不存在（本地构建请先跑 tools/build-rust.sh）");
+  }
   const mustHave = [
     "module.prop", "customize.sh", "service.sh", "post-fs-data.sh", "action.sh", "uninstall.sh",
     "bin/sing-box", "scripts/common.sh", "scripts/routing.sh", "scripts/start.sh", "scripts/stop.sh",
-    "scripts/status.sh", "scripts/restart.sh", "scripts/probe.sh", "scripts/test.sh", "scripts/update-rules.sh", "scripts/supervisor.sh", "scripts/on.sh", "scripts/off.sh", "scripts/ipdiag.sh", "scripts/appdiag.sh", "scripts/setapps.sh", "scripts/proxytest.sh", "scripts/apply-rules.sh", "scripts/patch-config-force.sh", "scripts/netwatch.sh",
+    "scripts/status.sh", "scripts/restart.sh", "scripts/probe.sh", "scripts/test.sh", "scripts/update-rules.sh", "scripts/on.sh", "scripts/off.sh", "scripts/ipdiag.sh", "scripts/appdiag.sh", "scripts/setapps.sh", "scripts/proxytest.sh", "scripts/apply-rules.sh", "scripts/patch-config-force.sh",
     "webroot/index.html", "webroot/app.js", "webroot/gen.js", "webroot/style.css",
     "config/settings.json", "rules/geosite-cn.srs", "rules/geoip-cn.srs"
   ];
+  if (existsSync(join(MOD, "bin/sbctl"))) mustHave.push("bin/sbctl");   // CI 编译产物
   const missing = mustHave.filter((f) => !existsSync(join(MOD, f)));
   if (missing.length) throw new Error("缺少文件: " + missing.join(", "));
   // shell 语法
   for (const f of ["customize.sh", "service.sh", "post-fs-data.sh", "action.sh", "uninstall.sh"]) {
     execFileSync("sh", ["-n", join(MOD, f)]);
   }
-  for (const f of ["common.sh", "routing.sh", "start.sh", "stop.sh", "status.sh", "restart.sh", "probe.sh", "test.sh", "update-rules.sh", "supervisor.sh", "on.sh", "off.sh", "ipdiag.sh", "appdiag.sh", "setapps.sh", "proxytest.sh", "apply-rules.sh", "patch-config-force.sh", "netwatch.sh"]) {
+  for (const f of ["common.sh", "routing.sh", "start.sh", "stop.sh", "status.sh", "restart.sh", "probe.sh", "test.sh", "update-rules.sh", "on.sh", "off.sh", "ipdiag.sh", "appdiag.sh", "setapps.sh", "proxytest.sh", "apply-rules.sh", "patch-config-force.sh"]) {
     execFileSync("sh", ["-n", join(MOD, "scripts", f)]);
   }
   // json 语法

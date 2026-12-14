@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="sb-asset-ver" content="300">
 <title>sing-box 智能分流</title>
-<link rel="stylesheet" href="style.css?v=404">
+<link rel="stylesheet" href="style.css?v=500">
 </head>
 <body>
 
@@ -55,7 +55,14 @@
             <option value="tun">TUN（虚拟网卡）</option>
           </select>
         </div>
-        <div class="hint">改引擎会重启核心；日常不用动。</div>
+        <div class="field">
+          <label>TUN 网络栈</label>
+          <select id="engine-stack">
+            <option value="system">system（默认，吞吐更高）</option>
+            <option value="gvisor">gvisor（兼容性更好）</option>
+          </select>
+        </div>
+        <div class="hint">system 栈走内核转发、速度更快；若某些 App 异常（丢包/卡顿）可切回 gvisor。</div>
       </div>
     </div>
 
@@ -216,9 +223,9 @@
 
 <div id="toast" class="toast"></div>
 
-<script>window.SB_PAGE_VER = "404";</script>
-<script src="gen.js?v=404"></script>
-<script src="link.js?v=404"></script>
-<script src="app.js?v=404"></script>
+<script>window.SB_PAGE_VER = "500";</script>
+<script src="gen.js?v=500"></script>
+<script src="link.js?v=500"></script>
+<script src="app.js?v=500"></script>
 </body>
 </html>

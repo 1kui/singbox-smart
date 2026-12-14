@@ -5,3 +5,7 @@ dist/
 module/bin/sing-box
 module/bin/dl.bin
 module/rules/*.srs
+
+# Rust 构建产物（CI 编译，不进 git）
+rust/target/
+module/bin/sbctl

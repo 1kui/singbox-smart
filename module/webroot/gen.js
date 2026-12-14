@@ -20,7 +20,7 @@
       dns_port: 17891,
       api_port: 17892,
       log_level: "info",
-      stack: "gvisor"        // gvisor | system（tun 模式）
+      stack: "system"        // system（默认，吞吐更高） | gvisor（兼容性更好）
     },
     node: {
       type: "vless",
@@ -373,7 +373,8 @@
       "APP_PROXY=" + (s.routing.app_proxy || []).join(" "),
       "APP_DIRECT=" + (s.routing.app_direct || []).join(" "),
       "AD_DOMAINS=" + (s.routing.ad_domains || []).join(" "),
-      "BYPASS_DOMAINS=" + (s.routing.bypass_domains || []).join(" ")
+      "BYPASS_DOMAINS=" + (s.routing.bypass_domains || []).join(" "),
+      "AUTOSTART=" + (s.autostart ? 1 : 0)
     ].join("\n") + "\n";
   }
 
