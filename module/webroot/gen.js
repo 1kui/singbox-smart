@@ -241,9 +241,14 @@
     ];
     // fakeip 只支持 A/AAAA；HTTPS(65)/其它类型交给 final(dns-cn) 解析，
     // 否则会出现 "only IP queries are supported by fakeip" 的解析失败
-    var dnsRules = [{ query_type: ["A"], server: "dns-fakeip" }];
-    if (engine === "tun") dnsRules.unshift({ query_type: ["AAAA"], server: "dns-fakeip" });
-    else dnsRules.unshift({ query_type: ["AAAA"], action: "reject" });   // tproxy 只走 v4
+    // HTTPS(65) 记录里带真实 ipv4hint/ipv6hint，App 会直接连那些真实 IP（绕过 fakeip）
+    // → 直接 reject，让 App 回落到 A/AAAA（都是假地址，全程走代理）
+    var dnsRules = [
+      { query_type: ["HTTPS"], action: "reject" },
+      { query_type: ["A"], server: "dns-fakeip" }
+    ];
+    if (engine === "tun") dnsRules.push({ query_type: ["AAAA"], server: "dns-fakeip" });
+    else dnsRules.push({ query_type: ["AAAA"], action: "reject" });   // tproxy 只接管 v4
     cfg.dns = {
       servers: servers,
       rules: dnsRules,
@@ -293,6 +298,10 @@
     // 手动名单优先于自动分流
     manualRules(rt.force_direct, "direct").forEach(function (r) { rules.push(r); });
     manualRules(rt.force_proxy, "proxy").forEach(function (r) { rules.push(r); });
+    // 代理服务器自己的地址必须直连（否则会"连向自己还要再过一层代理"）
+    if (node.server && /^\d{1,3}(\.\d{1,3}){3}$/.test(node.server)) {
+      rules.push({ ip_cidr: [node.server], outbound: "direct" });
+    }
     rules.push({ rule_set: ["geosite-cn"], outbound: "direct" });
     rules.push({ rule_set: ["geoip-cn"], outbound: "direct" });
     // 注意：绝不能加 { ip_version: 6, outbound: "block" } ——
