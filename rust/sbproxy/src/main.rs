@@ -238,7 +238,7 @@ async fn dst_of(stream: &TcpStream, mode: Mode) -> io::Result<SocketAddr> {
 
 // ---------------------------------------------------------------- TCP
 async fn handle_tcp(cfg: Arc<Config>, connector: TlsConnector, stream: TcpStream) -> io::Result<()> {
-    let dst = dst_of(&stream, cfg.mode)?;
+    let dst = dst_of(&stream, cfg.mode).await?;
     let mut tls = dial_trojan(&cfg, &connector).await?;
     send_connect(&mut tls, &hex_password(&cfg.password), &Addr::from_ip(dst.ip(), dst.port())).await?;
     stream.set_nodelay(true).ok();
