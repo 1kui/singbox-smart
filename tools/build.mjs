@@ -104,7 +104,8 @@ function selfCheck() {
     "webroot/index.html", "webroot/app.js", "webroot/gen.js", "webroot/style.css",
     "config/settings.json", "rules/geosite-cn.srs", "rules/geoip-cn.srs"
   ];
-  if (existsSync(join(MOD, "bin/sbctl"))) mustHave.push("bin/sbctl");   // CI 编译产物
+  if (existsSync(join(MOD, "bin/sbctl"))) mustHave.push("bin/sbctl");
+if (existsSync(join(MOD, "bin/sbproxy"))) mustHave.push("bin/sbproxy");   // 自研内核（实验）   // CI 编译产物
   const missing = mustHave.filter((f) => !existsSync(join(MOD, f)));
   if (missing.length) throw new Error("缺少文件: " + missing.join(", "));
   // shell 语法

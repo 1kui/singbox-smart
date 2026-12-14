@@ -84,6 +84,20 @@ jobs:
           SINGBOX="$PWD/.work/sb-x64/sing-box" \
           node tools/gen-parity.mjs --all
 
+      - name: 构建 sbproxy（自研极简内核）+ 单元测试
+        run: |
+          NDK="${{ steps.ndk.outputs.ndk-path }}"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+          cargo test --release --manifest-path rust/sbproxy/Cargo.toml
+          cargo build --release --manifest-path rust/sbproxy/Cargo.toml --target aarch64-linux-android
+          mkdir -p module/bin
+          cp rust/sbproxy/target/aarch64-linux-android/release/sbproxy module/bin/sbproxy
+          chmod 0755 module/bin/sbproxy
+          echo "--- 体积对比 ---"
+          a=$(stat -c%s module/bin/sbproxy); b=$(stat -c%s module/bin/sing-box)
+          python3 -c "import sys;a,b=int(sys.argv[1]),int(sys.argv[2]);print(f'sbproxy  : {a:>12,} bytes ({a/1048576:.2f} MB)');print(f'sing-box : {b:>12,} bytes ({b/1048576:.2f} MB)');print(f'缩小比例 : {(1-a/b)*100:.1f}%')" "$a" "$b"
+
       - name: 读取 sing-box 版本
         id: ver
         run: |
