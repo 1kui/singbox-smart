@@ -22,7 +22,8 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::time::timeout;
-use tokio_rustls::rustls::{ClientConfig, RootCertStore, ServerName};
+use tokio_rustls::rustls::pki_types::ServerName;
+use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 use tokio_rustls::TlsConnector;
 
 use trojan::{hex_password, read_udp_frame, send_connect, send_udp_associate, udp_frame, Addr};
@@ -60,37 +61,34 @@ fn parse_args() -> Result<Config, String> {
         mode: Mode::Tproxy,
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut i = 0;
-    while i < args.len() {
-        let k = args[i].as_str();
-        let mut next = || -> Result<String, String> {
-            i += 1;
-            args.get(i).cloned().ok_or_else(|| format!("{} 缺少参数", k))
+    let mut i = 0usize;
+    // 取下一个参数（避免闭包借用冲突）
+    macro_rules! val {
+        ($key:expr) => {
+            args.get(i + 1).cloned().ok_or_else(|| format!("{} 缺少参数", $key))?
         };
-        match k {
-            "--server" => cfg.server = next()?,
-            "--password" => cfg.password = next()?,
-            "--sni" => cfg.sni = Some(next()?),
-            "--insecure" => cfg.insecure = true,
-            "--tcp-listen" => cfg.tcp_listen = next()?.parse().map_err(|_| "tcp-listen 非法")?,
-            "--dns-listen" => cfg.dns_listen = Some(next()?.parse().map_err(|_| "dns-listen 非法")?),
-            "--dns-upstream" => {
-                cfg.dns_upstream = next()?.parse().map_err(|_| "dns-upstream 非法")?
-            }
+    }
+    while i < args.len() {
+        let key = args[i].clone();
+        match key.as_str() {
+            "--server" => { cfg.server = val!(key); i += 2; }
+            "--password" => { cfg.password = val!(key); i += 2; }
+            "--sni" => { cfg.sni = Some(val!(key)); i += 2; }
+            "--insecure" => { cfg.insecure = true; i += 1; }
+            "--tcp-listen" => { cfg.tcp_listen = val!(key).parse().map_err(|_| "tcp-listen 非法")?; i += 2; }
+            "--dns-listen" => { cfg.dns_listen = Some(val!(key).parse().map_err(|_| "dns-listen 非法")?); i += 2; }
+            "--dns-upstream" => { cfg.dns_upstream = val!(key).parse().map_err(|_| "dns-upstream 非法")?; i += 2; }
             "--mode" => {
-                cfg.mode = match next()?.as_str() {
+                cfg.mode = match val!(key).as_str() {
                     "tproxy" => Mode::Tproxy,
                     "redirect" => Mode::Redirect,
                     _ => return Err("mode 只能是 tproxy / redirect".into()),
-                }
+                };
+                i += 2;
             }
-            "--version" => {
-                println!("sbproxy {}", env!("CARGO_PKG_VERSION"));
-                std::process::exit(0);
-            }
-            _ => return Err(format!("未知参数: {}", k)),
+            "--version" => { println!("sbproxy {}", env!("CARGO_PKG_VERSION")); std::process::exit(0); }
+            other => return Err(format!("未知参数: {}", other)),
         }
-        i += 1;
     }
     if cfg.server.is_empty() || cfg.password.is_empty() {
         return Err("必须提供 --server 和 --password".into());
@@ -161,14 +159,16 @@ async fn dial_trojan(cfg: &Config, connector: &TlsConnector) -> io::Result<tokio
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "连接节点超时"))??;
     tcp.set_nodelay(true).ok();
-    let host = cfg
+    let host: String = cfg
         .sni
         .clone()
         .unwrap_or_else(|| cfg.server.rsplit_once(':').map(|x| x.0).unwrap_or("").to_string());
-    let sni = ServerName::try_from(host).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "SNI 非法"))?;
-    timeout(Duration::from_secs(10), connector.connect(sni, tcp))
+    let sni = ServerName::try_from(host)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "SNI 非法"))?;
+    let hs = timeout(Duration::from_secs(10), connector.connect(sni, tcp))
         .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "TLS 握手超时"))?
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "TLS 握手超时"))?;
+    hs
 }
 
 // ---------------------------------------------------------------- 取原始目的地
