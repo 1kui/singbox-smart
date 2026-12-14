@@ -616,7 +616,9 @@ fn cmd_apply(settings: &str, config: &str) -> i32 {
         let _ = fs::write(&p.runtime, build_runtime_env(&s));
     }
     let _ = fs::write(p.enabled.clone(), "1");
-    let _ = fs::remove_file(&p.lock);
+    // 关键：apply 期间持锁，避免 daemon 在"停→起"空窗期又拉一个实例（会抢同一端口）
+    let apply_lock = p.rundir.join("apply.lock");
+    let _ = fs::write(&apply_lock, std::process::id().to_string());
 
     // 停 → 起（起由 daemon 负责；没有 daemon 就自己起）
     cmd_stop();
@@ -624,6 +626,7 @@ fn cmd_apply(settings: &str, config: &str) -> i32 {
         let _ = pid;
     }
     let rc = cmd_start();
+    let _ = fs::remove_file(&apply_lock);
     if rc == 0 {
         println!("OK: 已应用并重启");
     }
@@ -775,6 +778,29 @@ fn cmd_daemon() -> i32 {
     let mut last_sig = String::new();
     loop {
         let want = read_str(&p.enabled).unwrap_or_default() == "1";
+        // apply 锁：持有者进程已死则视为脏锁，清掉（否则 daemon 会被永久卡住）
+        let applying = {
+            let lock = p.rundir.join("apply.lock");
+            if lock.exists() {
+                let owner_dead = read_str(&lock)
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .map(|pid| !pid_alive(pid))
+                    .unwrap_or(true);
+                if owner_dead {
+                    let _ = fs::remove_file(&lock);
+                    false
+                } else {
+                    true
+                }
+            } else {
+                false
+            }
+        };
+        if want && applying {
+            // 正在 apply：交给他，别抢
+            sleep(Duration::from_secs(1));
+            continue;
+        }
         if want {
             if find_pid(&p).is_none() {
                 if fails < 5 {
@@ -784,6 +810,7 @@ fn cmd_daemon() -> i32 {
                     } else {
                         fails += 1;
                         sleep(Duration::from_secs((fails as u64) * 10));
+                        logger.log("daemon: 启动失败，退避重试");
                         continue;
                     }
                 }
