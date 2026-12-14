@@ -151,6 +151,25 @@ function pack(id, opts = {}) {
 
 ensureBinary();
 ensureRules();
+ensureCn6();
+
+/** 国内 IPv6 段 → sing-box source rule-set（geoip-cn.srs 只有 IPv4，缺 v6 是硬伤） */
+function ensureCn6() {
+  const out = join(MOD, "rules/cn6.json");
+  if (existsSync(out) && statSync(out).size > 5000) {
+    log("cn6 规则已存在:", (statSync(out).size / 1024).toFixed(1) + "KB");
+    return;
+  }
+  const url = "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china6.txt";
+  log("下载国内 IPv6 段:", url);
+  const txt = execFileSync("curl", ["-sfL", "--max-time", "40", url], {
+    encoding: "utf8", maxBuffer: 8 << 20,
+  });
+  const cidrs = [...new Set(txt.split("\n").map((s) => s.trim()).filter((s) => s && !s.startsWith("#")))].sort();
+  if (!cidrs.length) throw new Error("china6.txt 为空");
+  writeFileSync(out, JSON.stringify({ version: 1, rules: [{ ip_cidr: cidrs }] }) + "\n");
+  log("cn6 规则生成:", cidrs.length, "条");
+}
 normalize();
 const id = selfCheck();
 const only = process.argv.includes("--lite-only") ? "lite"

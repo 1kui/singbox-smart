@@ -254,10 +254,6 @@
     // ② 其余域名 → fakeip（假地址，按域名走代理，免疫 DNS 投毒）
     // ③ HTTPS(65) 记录带真实 ipv4hint/ipv6hint，会绕过 fakeip → 直接拒绝
     var dnsRules = [
-      // 国内域名不返回 AAAA：geoip-cn 只有 IPv4 段，国内 IPv6 地址匹配不上会被送去代理
-      // （真机日志：[240e:xxx]:80 using outbound/trojan → 节点连 v6 多半失败/超慢）
-      // 掐断 AAAA 后 App 直接用 IPv4，国内站更快，也不牺牲系统级 IPv6
-      { rule_set: ["geosite-cn"], query_type: ["AAAA"], action: "reject" },
       { rule_set: ["geosite-cn"], server: "dns-cn" },
       { query_type: ["HTTPS"], action: "reject" },
       { query_type: ["A"], server: "dns-fakeip" }
@@ -319,6 +315,7 @@
     }
     rules.push({ rule_set: ["geosite-cn"], outbound: "direct" });
     rules.push({ rule_set: ["geoip-cn"], outbound: "direct" });
+    rules.push({ rule_set: ["cn6"], outbound: "direct" });        // 国内 IPv6 → 直连
     // 注意：绝不能加 { ip_version: 6, outbound: "block" } ——
     // v6 静默丢包会让双栈 App 等超时（实测“十几秒才加载”的元凶）。
     // v6 现在和 v4 一样走 fakeip + 代理。
@@ -330,6 +327,9 @@
       rule_set: [
         { type: "local", tag: "geosite-cn", format: "binary", path: DATA_DIR + "/rules/geosite-cn.srs" },
         { type: "local", tag: "geoip-cn", format: "binary", path: DATA_DIR + "/rules/geoip-cn.srs" },
+        // 国内 IPv6 段（来自 gaoyifan/china-operator-ip 的 china6.txt，1291 条）
+        // geoip-cn.srs 只有 IPv4，缺了它国内 v6 会被判成"国外"送去代理（真机日志实锤）
+        { type: "local", tag: "cn6", format: "source", path: DATA_DIR + "/rules/cn6.json" },
         ...(rt.block_ads ? [{ type: "local", tag: "geosite-ads", format: "binary", path: DATA_DIR + "/rules/geosite-category-ads-all.srs" }] : [])
       ],
       rules: rules,

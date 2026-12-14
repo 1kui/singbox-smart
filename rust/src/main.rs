@@ -949,8 +949,6 @@ fn build_config(raw: &Value) -> Result<Value, String> {
         servers.push(json!({"type": "fakeip", "tag": "dns-fakeip", "inet4_range": "198.18.0.0/15"}));
     }
     let mut dns_rules = vec![
-        // 国内域名不返回 AAAA（geoip-cn 无 v6 段，国内 v6 会被误送去代理）
-        json!({"rule_set": ["geosite-cn"], "query_type": ["AAAA"], "action": "reject"}),
         json!({"rule_set": ["geosite-cn"], "server": "dns-cn"}),
         json!({"query_type": ["HTTPS"], "action": "reject"}),
         json!({"query_type": ["A"], "server": "dns-fakeip"}),
@@ -1038,6 +1036,7 @@ fn build_config(raw: &Value) -> Result<Value, String> {
     }
     rules.push(json!({"rule_set": ["geosite-cn"], "outbound": "direct"}));
     rules.push(json!({"rule_set": ["geoip-cn"], "outbound": "direct"}));
+    rules.push(json!({"rule_set": ["cn6"], "outbound": "direct"}));   // 国内 IPv6 → 直连
     // 绝不能加 { ip_version: 6, outbound: "block" }：v6 静默丢包会让双栈 App 等超时
 
     let mut rule_sets = vec![
@@ -1045,6 +1044,9 @@ fn build_config(raw: &Value) -> Result<Value, String> {
                "path": format!("{}/rules/geosite-cn.srs", DATA_DIR)}),
         json!({"type": "local", "tag": "geoip-cn", "format": "binary",
                "path": format!("{}/rules/geoip-cn.srs", DATA_DIR)}),
+        // 国内 IPv6 段（gaoyifan/china-operator-ip 的 china6.txt → source 格式）
+        json!({"type": "local", "tag": "cn6", "format": "source",
+               "path": format!("{}/rules/cn6.json", DATA_DIR)}),
     ];
     if truthy(&rt["block_ads"]) {
         rule_sets.push(json!({"type": "local", "tag": "geosite-ads", "format": "binary",
@@ -1477,7 +1479,6 @@ fn cmd_fix_dns() -> i32 {
 
     // ② DNS 规则分层：国内真实 IP → 拒 HTTPS 提示 → 其余给 fakeip
     let mut rules = vec![
-        json!({"rule_set":["geosite-cn"],"query_type":["AAAA"],"action":"reject"}),
         json!({"rule_set":["geosite-cn"],"server":"dns-cn"}),
         json!({"query_type":["HTTPS"],"action":"reject"}),
         json!({"query_type":["A"],"server":"dns-fakeip"}),

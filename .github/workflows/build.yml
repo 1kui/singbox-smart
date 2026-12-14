@@ -68,6 +68,14 @@ jobs:
           curl -sfL -o module/rules/geosite-cn.srs "$B/sing-geosite/rule-set/geosite-cn.srs"
           curl -sfL -o module/rules/geoip-cn.srs "$B/sing-geoip/rule-set/geoip-cn.srs"
           curl -sfL -o module/rules/geosite-category-ads-all.srs "$B/sing-geosite/rule-set/geosite-category-ads-all.srs"
+          # 国内 IPv6 段 → sing-box source 规则集（geoip-cn.srs 只有 IPv4）
+          curl -sfL -o /tmp/china6.txt "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china6.txt"
+          node -e '
+            const fs=require("fs");
+            const c=[...new Set(fs.readFileSync("/tmp/china6.txt","utf8").split("\n").map(s=>s.trim()).filter(s=>s&&!s.startsWith("#")))].sort();
+            fs.writeFileSync("module/rules/cn6.json", JSON.stringify({version:1,rules:[{ip_cidr:c}]})+"\n");
+            console.log("cn6.json:", c.length, "条");
+          '
           ls -l module/rules/
 
       - name: 配置生成等价性（12 组用例，0 差异才通过）

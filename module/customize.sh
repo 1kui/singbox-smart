@@ -87,7 +87,7 @@ ui_print "- sing-box: $("$MODPATH/bin/sing-box" version 2>/dev/null | head -2 | 
 
 # --- 3. 规则库（国内域名/IP） ----------------------------------
 mkdir -p "$DATA_DIR/rules" "$DATA_DIR/logs"
-for f in "$MODPATH"/rules/*.srs; do
+for f in "$MODPATH"/rules/*.srs "$MODPATH"/rules/*.json; do
   [ -e "$f" ] || continue
   cp -f "$f" "$DATA_DIR/rules/" 2>/dev/null
 done
