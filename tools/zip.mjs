@@ -45,9 +45,13 @@ export function makeZip(srcDir, outFile, opts = {}) {
     const method = useDeflate ? 8 : 0;
 
     const nameBuf = Buffer.from(f.path, "utf8");
+    // 可执行位：.sh 与 bin/ 下文件 0755，其它 0644（否则装完 sbctl 不是可执行文件）
+    const isExec = /\.sh$/.test(f.path) || /^bin\//.test(f.path);
+    const mode = isExec ? 0o100755 : 0o100644;
+
     const lh = Buffer.alloc(30);
     lh.writeUInt32LE(0x04034b50, 0);
-    lh.writeUInt16LE(20, 4);              // version needed
+    lh.writeUInt16LE((3 << 8) | 20, 4);    // version made by: Unix
     lh.writeUInt16LE(0x0800, 6);          // UTF-8 flag
     lh.writeUInt16LE(method, 8);
     lh.writeUInt16LE(0, 10);              // time
@@ -61,7 +65,7 @@ export function makeZip(srcDir, outFile, opts = {}) {
 
     const ch = Buffer.alloc(46);
     ch.writeUInt32LE(0x02014b50, 0);
-    ch.writeUInt16LE(20, 4);
+    ch.writeUInt16LE((3 << 8) | 20, 4);    // version made by: Unix
     ch.writeUInt16LE(20, 6);
     ch.writeUInt16LE(0x0800, 8);
     ch.writeUInt16LE(method, 10);
@@ -75,7 +79,7 @@ export function makeZip(srcDir, outFile, opts = {}) {
     ch.writeUInt16LE(0, 32);
     ch.writeUInt16LE(0, 34);
     ch.writeUInt16LE(0, 36);
-    ch.writeUInt32LE(0, 38);
+    ch.writeUInt32LE(((mode << 16) >>> 0), 38);   // external attr：Unix mode（>>>0 防 32 位溢出）
     ch.writeUInt32LE(offset, 42);
     centrals.push(ch, nameBuf);
 
@@ -113,7 +117,8 @@ export function verifyZip(zipFile) {
     const clen = buf.readUInt16LE(p + 32);
     const name = buf.slice(p + 46, p + 46 + nlen).toString("utf8");
     const usize = buf.readUInt32LE(p + 24);
-    entries.push({ name, usize });
+    const mode = (buf.readUInt32LE(p + 38) >> 16) & 0o777;   // Unix 权限位
+    entries.push({ name, usize, mode });
     p += 46 + nlen + elen + clen;
   }
   return entries;

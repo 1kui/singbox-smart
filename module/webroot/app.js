@@ -8,7 +8,7 @@
   var DATA = G.DATA_DIR, MOD = G.MOD_DIR;
   var SETTINGS = DATA + "/settings.json";
   var CONFIG = DATA + "/config.json";
-  var ASSET_VER = "500";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
+  var ASSET_VER = "501";   // 与 index.html 里的 ?v= 必须一致（用于识别 WebView 缓存的旧脚本）
   var GENVER = 3;          // 生成器版本：配置结构一改就 +1，旧 config.json 会被自动重建
   var S = null;            // 当前 settings
   var appsLoaded = false;
@@ -350,7 +350,9 @@
       if (r.code !== 0 || !String(r.out || "").trim()) {
         $("state").textContent = "状态未知";
         $("dot").className = "dot";
-        hint("hint", "读取状态失败：" + ((r.err || "").slice(0, 100) || "无输出"), "bad");
+        var _msg = (r.err || "").trim() || (r.out || "").trim() || "无输出";
+        hint("hint", "读取状态失败：" + _msg.slice(0, 160), "bad");
+        $("sub").textContent = "状态读取失败（见下方红字）";
         return {};
       }
       var st = {};

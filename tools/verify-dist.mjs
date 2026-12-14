@@ -23,6 +23,11 @@ for (const z of zips) {
     const names = entries.map((e) => e.name);
     const missing = MUST.filter((m) => !names.includes(m));
     if (missing.length) throw new Error("缺少: " + missing.join(", "));
+    // 执行位检查（曾因 zip 不记录权限，装完 sbctl 不可执行 → “缺少 bin/sbctl”）
+    const noExec = entries.filter(
+      (e) => (/^bin\//.test(e.name) || /\.sh$/.test(e.name)) && (e.mode & 0o111) === 0
+    );
+    if (noExec.length) throw new Error("以下文件缺少执行位: " + noExec.map((e) => e.name).join(", "));
     const bin = entries.find((e) => e.name === "bin/sing-box");
     if (!bin || bin.usize < 5_000_000) throw new Error("bin/sing-box 体积异常");
     console.log(`${z}  OK  ${entries.length} 个条目  ${(statSync(p).size / 1048576).toFixed(2)}MB`);

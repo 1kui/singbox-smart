@@ -83,8 +83,14 @@ else
   find "$MODPATH" -type d -exec chmod 0755 {} + 2>/dev/null
   find "$MODPATH" -type f -exec chmod 0644 {} + 2>/dev/null
 fi
-for f in "$MODPATH"/*.sh "$MODPATH"/scripts/*.sh "$MODPATH"/bin/sing-box; do
+for f in "$MODPATH"/*.sh "$MODPATH"/scripts/*.sh; do
   [ -f "$f" ] && chmod 0755 "$f" 2>/dev/null
+done
+# bin/ 下全部给可执行位：zip 不记录 Unix 权限，漏一个就报“缺少 bin/xxx”
+for f in "$MODPATH"/bin/*; do
+  [ -f "$f" ] || continue
+  case "$f" in *.txt|*.md) continue ;; esac
+  chmod 0755 "$f" 2>/dev/null
 done
 chmod 0755 "$DATA_DIR" 2>/dev/null
 
@@ -100,5 +106,11 @@ if [ "${KSU_HAS_HOT_INSTALL:-false}" = "true" ]; then
   ui_print "- 已申请热安装：不用重启，打开 WebUI 点「启动」即可"
 else
   ui_print "- 当前管理器不支持热安装，重启后生效"
+fi
+# --- 8. 控制面自检 ---
+if [ -x "$MODPATH/bin/sbctl" ] && "$MODPATH/bin/sbctl" version >/dev/null 2>&1; then
+  ui_print "- 控制面: $("$MODPATH/bin/sbctl" version 2>/dev/null)"
+else
+  ui_print "! 控制面 sbctl 缺失或不可执行 —— 请安装 CI 构建的包（v1.0.1+）"
 fi
 ui_print "- 完成。"
