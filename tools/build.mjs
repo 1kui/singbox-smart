@@ -128,17 +128,22 @@ function selfCheck() {
 }
 
 /* ---------- 4. 打包 ---------- */
-function pack(id) {
+function pack(id, opts = {}) {
+  const lite = !!opts.lite;
   const prop = readFileSync(join(MOD, "module.prop"), "utf8");
   const ver = /^version=(.*)$/m.exec(prop)[1].trim();
   mkdirSync(DIST, { recursive: true });
-  const out = join(DIST, `${id}-${ver}.zip`);
+  const out = join(DIST, `${id}-${ver}${lite ? "-lite" : ""}.zip`);
   if (existsSync(out)) rmSync(out);
   const r = makeZip(MOD, out, {
-    skip: (p) => p.startsWith("bin/sing-box-arm") || p.endsWith(".DS_Store") || p.startsWith("bin/dl.bin")
+    skip: (p) =>
+      p.startsWith("bin/sing-box-arm") ||
+      p.endsWith(".DS_Store") ||
+      p.startsWith("bin/dl.bin") ||
+      (lite && p === "bin/sing-box")          // 精简包：不带 26MB 二进制，安装时复用/下载
   });
   const entries = verifyZip(out);
-  log(`打包完成: ${out}  文件数=${r.count}  体积=${(r.size / 1048576).toFixed(2)}MB`);
+  log(`打包完成${lite ? "（精简）" : ""}: ${out}  文件数=${r.count}  体积=${(r.size / 1048576).toFixed(2)}MB`);
   const big = entries.filter((e) => e.usize > 1_000_000);
   for (const b of big) log("  大文件:", b.name, (b.usize / 1048576).toFixed(1) + "MB");
   return out;
@@ -148,6 +153,11 @@ ensureBinary();
 ensureRules();
 normalize();
 const id = selfCheck();
-const zip = pack(id);
-writeFileSync(join(DIST, "LATEST.txt"), zip.split("/").pop() + "\n");
+const only = process.argv.includes("--lite-only") ? "lite"
+          : process.argv.includes("--full-only") ? "full" : "both";
+const made = [];
+if (only !== "lite") made.push(pack(id));
+if (only !== "full") made.push(pack(id, { lite: true }));
+writeFileSync(join(DIST, "LATEST.txt"), made[made.length - 1].split("/").pop() + "\n");
+for (const z of made) log("产物:", z.split("/").pop(), (statSync(z).size / 1048576).toFixed(2) + "MB");
 log("OK");

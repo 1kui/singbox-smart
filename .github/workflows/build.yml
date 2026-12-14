@@ -87,20 +87,28 @@ jobs:
           SB_VER: ${{ steps.ver.outputs.sb }}
         run: node tools/build.mjs --arch=arm64
 
-      - name: 校验产物
+      - name: 校验产物（完整包 / 精简包分别校验）
         run: |
           ls -lh dist/
           node tools/verify-dist.mjs
-          node -e '
-            const {verifyZip}=await import("./tools/zip.mjs");
-            const fs=await import("node:fs");
-            const f=fs.readdirSync("dist").find(n=>n.endsWith(".zip"));
-            const names=verifyZip("dist/"+f).map(x=>x.name);
-            for (const need of ["module.prop","customize.sh","service.sh","webroot/index.html","bin/sing-box","bin/sbctl"]) {
-              if(!names.includes(need)) { console.error("缺少",need); process.exit(1); }
+          node --input-type=module -e '
+            import { verifyZip } from "./tools/zip.mjs";
+            import fs from "node:fs";
+            const zips = fs.readdirSync("dist").filter(n => n.endsWith(".zip"));
+            if (!zips.length) { console.error("没有产物"); process.exit(1); }
+            const common = ["module.prop","customize.sh","service.sh","post-fs-data.sh","webroot/index.html","bin/sbctl"];
+            for (const z of zips) {
+              const names = verifyZip("dist/" + z).map(x => x.name);
+              for (const need of common) {
+                if (!names.includes(need)) { console.error(z, "缺少", need); process.exit(1); }
+              }
+              const lite = z.includes("-lite");
+              const hasBin = names.includes("bin/sing-box");
+              if (lite && hasBin) { console.error(z, "精简包不该含 sing-box"); process.exit(1); }
+              if (!lite && !hasBin) { console.error(z, "完整包缺少 sing-box"); process.exit(1); }
+              console.log("校验通过:", z, lite ? "（精简，无二进制）" : "（完整）");
             }
-            console.log("产物校验通过:", f);
-          ' --input-type=module
+          '
 
       - uses: actions/upload-artifact@v4
         with:
