@@ -336,6 +336,780 @@ fn build_runtime_env(s: &Value) -> String {
         + "\n"
 }
 
+// ---------------------------------------------------------------- 配置生成
+// 为什么把这块从 WebView 搬到 Rust：
+//   真机上多次出现「WebUI 点了保存但配置没变」——WebView 缓存了旧 gen.js、或者
+//   KSU exec 的回调丢了，界面显示成功、config.json 其实没动。genconfig 给出一条
+//   完全不经过 WebView 的确定性生成路径：给 settings.json，直接出 config.json，
+//   并在同一进程里用 `sing-box check` 兜一道（gen.js 时代没有这道门，配置错了
+//   只能等真机起不来才发现）。
+//
+// 语义红线：本段必须与 module/webroot/gen.js 的 normalize()/buildConfig()/
+// manualRules()/dnsServer()/buildOutbound() 逐条对齐。改任何一边都要同步另一边，
+// tools/gen-parity.mjs 就是这条红线的守门员（6 组 settings 对比两份 JSON）。
+//
+// >>> GEN-LOGIC-BEGIN
+// 以下到 GEN-LOGIC-END 之间必须是纯函数：只用 serde_json，不碰文件/进程/环境变量。
+// 这样 tools/gen-parity.mjs 才能把这段原样抽出来单独编译，和 gen.js 做等价性对照。
+const DATA_DIR: &str = "/data/adb/singbox-smart";
+
+/// JS 真值语义（`if (x)`）：0 / "" / false / null / 缺失 都是假。
+/// 必须照抄 JS 的宽松判断，否则 "false"(字符串) 这类脏数据两边会给出不同配置。
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().map(|f| f != 0.0).unwrap_or(true),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+/// 模拟 JS 的 String(x)（配置里这一路只会出现标量）
+fn str_of(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::Bool(b) => {
+            if *b {
+                "true".to_string()
+            } else {
+                "false".to_string()
+            }
+        }
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                i.to_string()
+            } else if let Some(u) = n.as_u64() {
+                u.to_string()
+            } else {
+                n.as_f64().map(|f| format!("{}", f)).unwrap_or_default()
+            }
+        }
+        Value::String(s) => s.clone(),
+        Value::Array(_) | Value::Object(_) => String::new(),
+    }
+}
+
+/// 模拟 JS 的 Number(x)（NaN 用 None 表示）
+fn js_number(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => {
+            let t = s.trim();
+            if t.is_empty() {
+                return Some(0.0);
+            }
+            if t.eq_ignore_ascii_case("infinity") || t == "+Infinity" {
+                return Some(f64::INFINITY);
+            }
+            if t.eq_ignore_ascii_case("-infinity") {
+                return Some(f64::NEG_INFINITY);
+            }
+            t.parse::<f64>().ok()
+        }
+        Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+        Value::Null => Some(0.0),
+        _ => None,
+    }
+}
+
+/// 整数回写：整数值就用 i64（避免 17890.0 这种输出把下游吓一跳）
+fn num_value(x: f64) -> Value {
+    if x.fract() == 0.0 && x.abs() < 9.0e15 {
+        json!(x as i64)
+    } else {
+        json!(x)
+    }
+}
+
+/// 模拟 JS 的 parseInt(s, 10)：跳过空白、可选正负号、取前导数字，一个都没有就是 NaN
+fn parse_int10(s: &str) -> Option<i64> {
+    let t = s.trim_start();
+    if t.is_empty() {
+        return None;
+    }
+    let (sign, rest) = match t.as_bytes()[0] {
+        b'-' => (-1i64, &t[1..]),
+        b'+' => (1i64, &t[1..]),
+        _ => (1i64, &t[..]),
+    };
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse::<i64>().ok().map(|v| v * sign)
+}
+
+/// 模拟 JS 的 `parseInt(x, 10) || 默认值`：解析不出来、或者解析出 0，都退回默认
+fn js_int(v: &Value, dflt: i64) -> i64 {
+    let parsed = match v {
+        Value::Number(n) => n.as_f64().map(|f| f.trunc() as i64),
+        Value::String(s) => parse_int10(s),
+        _ => None,
+    };
+    match parsed {
+        Some(x) if x != 0 => x,
+        _ => dflt,
+    }
+}
+
+/// 宽松 IPv4 判定（等价 JS 的 /^\d{1,3}(\.\d{1,3}){3}$/，故意不校验 0-255）
+fn looks_like_ipv4(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('.').collect();
+    parts.len() == 4
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.len() <= 3 && p.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// 等价 JS 的 /^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/（手动名单里的 IP / CIDR）
+fn is_ip_or_cidr(s: &str) -> bool {
+    let (base, cidr) = match s.split_once('/') {
+        Some((b, c)) => (b, Some(c)),
+        None => (s, None),
+    };
+    if !looks_like_ipv4(base) {
+        return false;
+    }
+    match cidr {
+        None => true,
+        Some(c) => !c.is_empty() && c.len() <= 2 && c.chars().all(|ch| ch.is_ascii_digit()),
+    }
+}
+
+/// 逐层浅合并（等价 JS 的 merge）：对象递归合并，其它类型（含数组）整体覆盖，
+/// null/缺失一律保留默认值 —— 这样 WebUI 传 null 清空字段时不会把配置打成残废
+fn merge_json(base: &Value, over: &Value) -> Value {
+    let mut out = base.as_object().cloned().unwrap_or_default();
+    let over_obj = match over.as_object() {
+        Some(o) => o,
+        None => return Value::Object(out),
+    };
+    for (k, v) in over_obj {
+        let merged = match out.get(k) {
+            Some(bv) if bv.is_object() && v.is_object() => merge_json(bv, v),
+            _ => {
+                if v.is_null() {
+                    continue;
+                }
+                v.clone()
+            }
+        };
+        out.insert(k.clone(), merged);
+    }
+    Value::Object(out)
+}
+
+/// DEFAULTS：与 gen.js 的 DEFAULTS 保持一致（默认值就是产品行为，别随手改）
+fn gen_defaults() -> Value {
+    json!({
+        "version": 1,
+        "autostart": true,
+        "engine": {
+            "mode": "tun",           // tun（默认，App 兼容性最好）| tproxy | auto
+            "resolved": "tun",       // mode=auto 时由 WebUI 探测后写入
+            "tproxy_port": 17890,
+            "force_port": 17995,     // 强制走代理的 App 用这个口（另一个 inbound）
+            "dns_port": 17891,
+            "api_port": 17892,
+            "log_level": "info",
+            // 默认 gvisor：system 栈在 Android TUN 上会丢 DNS 劫持（fakeip 记录对不上）
+            "stack": "gvisor"
+        },
+        "node": {
+            "type": "vless",
+            "tag": "proxy",
+            "server": "",
+            "server_port": 443,
+            "uuid": "",
+            "password": "",
+            "method": "2022-blake3-aes-128-gcm",
+            "flow": "",
+            "alter_id": 0,
+            "security": "auto",
+            "sni": "",
+            "insecure": false,
+            "allow_insecure": false,
+            "utls": true,
+            "fingerprint": "chrome",
+            "reality": false,
+            "reality_public_key": "",
+            "reality_short_id": "",
+            "transport": "tcp",      // tcp | ws | grpc
+            "ws_path": "/",
+            "ws_host": "",
+            "grpc_service": "",
+            "obfs": "",
+            "obfs_password": ""
+        },
+        "routing": {
+            "mode": "split",         // split | global | direct
+            "dns_remote": "https://1.1.1.1/dns-query",
+            "dns_cn": "223.5.5.5",
+            "ipv6": false,
+            "udp": true,
+            "block_quic": true,
+            "bypass_domains": ["ascl.top"],  // 保命域名：永远直连
+            "block_ads": true,
+            "ad_domains": [],
+            "exclude_uids": [],      // 旧字段，等价 app_direct
+            "app_direct": [],
+            "app_proxy": [],
+            "exclude_ips": [],
+            "force_proxy": [],
+            "force_direct": []
+        }
+    })
+}
+
+/// 归一化（等价 gen.js normalize）：补默认值、数字字段 parseInt、数组字段兜底、
+/// 旧字段 exclude_uids 并入 app_direct 并按首次出现去重
+fn normalize_settings(raw: &Value) -> Value {
+    let mut n = merge_json(&gen_defaults(), raw);
+    // gen.js 在严格模式下遇到非对象会直接抛错；这里兜成空对象，宁可配置不全也别 panic
+    for k in ["engine", "node", "routing"] {
+        if !n[k].is_object() {
+            n[k] = json!({});
+        }
+    }
+
+    // 端口类字段：JS 是 parseInt(x,10) || 默认（0 与 NaN 都退回默认）
+    n["engine"]["tproxy_port"] = json!(js_int(&n["engine"]["tproxy_port"], 17890));
+    n["engine"]["dns_port"] = json!(js_int(&n["engine"]["dns_port"], 17891));
+    n["engine"]["api_port"] = json!(js_int(&n["engine"]["api_port"], 17892));
+    n["node"]["server_port"] = json!(js_int(&n["node"]["server_port"], 443));
+    n["node"]["alter_id"] = json!(js_int(&n["node"]["alter_id"], 0));
+
+    for k in [
+        "exclude_uids",
+        "exclude_ips",
+        "force_proxy",
+        "force_direct",
+        "ad_domains",
+        "app_direct",
+        "app_proxy",
+    ] {
+        if !n["routing"][k].is_array() {
+            n["routing"][k] = json!([]);
+        }
+    }
+
+    // 旧字段并入 app_direct，去重；app_proxy 要去掉与 app_direct 冲突的（直连优先）
+    let mut direct: Vec<f64> = Vec::new();
+    let mut candidates: Vec<Value> = Vec::new();
+    if let Some(a) = n["routing"]["app_direct"].as_array() {
+        candidates.extend(a.iter().cloned());
+    }
+    if let Some(a) = n["routing"]["exclude_uids"].as_array() {
+        candidates.extend(a.iter().cloned());
+    }
+    for v in &candidates {
+        if let Some(x) = js_number(v) {
+            if x > 0.0 && !direct.contains(&x) {
+                direct.push(x);
+            }
+        }
+    }
+    let mut proxy: Vec<Value> = Vec::new();
+    if let Some(a) = n["routing"]["app_proxy"].as_array() {
+        for v in a {
+            // 注意：app_proxy 不去重（gen.js 也只过滤，不去重），保持一致
+            if let Some(x) = js_number(v) {
+                if x > 0.0 && !direct.contains(&x) {
+                    proxy.push(num_value(x));
+                }
+            }
+        }
+    }
+    n["routing"]["app_direct"] = Value::Array(direct.iter().map(|x| num_value(*x)).collect());
+    n["routing"]["app_proxy"] = Value::Array(proxy);
+    n
+}
+
+/// 去掉结尾的 ":端口"（gen.js 用 /:\d+$/ 处理 "https://host:443/dns-query"）
+fn strip_port(host: &str) -> String {
+    if let Some(i) = host.rfind(':') {
+        let port = &host[i + 1..];
+        if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) {
+            return host[..i].to_string();
+        }
+    }
+    host.to_string()
+}
+
+/// 解析 http(s)://host[:port][/path]（手写替代 JS 的 /^(https?):\/\/([^\/]+)(\/.*)?$/）
+fn parse_dns_url(v: &str) -> Option<(&'static str, String, Option<String>)> {
+    let (scheme, rest) = if let Some(r) = v.strip_prefix("https://") {
+        ("https", r)
+    } else if let Some(r) = v.strip_prefix("http://") {
+        ("http", r)
+    } else {
+        return None;
+    };
+    let (host_part, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], Some(rest[i..].to_string())),
+        None => (rest, None),
+    };
+    // JS 正则要求 host 至少一个字符，否则整条 URL 不成立、退回 udp
+    if host_part.is_empty() {
+        return None;
+    }
+    Some((scheme, strip_port(host_part), path))
+}
+
+/// DNS 服务器条目。注意：detour 写 "direct" 时 sing-box 1.14 会在【运行时】报
+/// "detour to an empty direct outbound makes no sense"（check 查不出来），
+/// 所以直连 DNS 一律不写 detour —— 不指定 detour 本来就是直接拨号。
+fn dns_server(tag: &str, value: &Value, detour: &str, fallback_resolver: Option<&str>) -> Value {
+    let v = str_of(value);
+    let v = v.trim().to_string();
+    let mut o = serde_json::Map::new();
+    if let Some((scheme, host, path)) = parse_dns_url(&v) {
+        o.insert("type".to_string(), json!(scheme));
+        o.insert("tag".to_string(), json!(tag));
+        o.insert("server".to_string(), json!(host));
+        if scheme == "https" {
+            o.insert(
+                "path".to_string(),
+                json!(path.unwrap_or_else(|| "/dns-query".to_string())),
+            );
+        }
+        let is_v4 = looks_like_ipv4(&host);
+        if !is_v4 {
+            if let Some(fr) = fallback_resolver {
+                o.insert("domain_resolver".to_string(), json!(fr));
+            }
+        }
+        if !detour.is_empty() && detour != "direct" {
+            o.insert("detour".to_string(), json!(detour));
+        }
+        return Value::Object(o);
+    }
+    o.insert("type".to_string(), json!("udp"));
+    o.insert("tag".to_string(), json!(tag));
+    o.insert(
+        "server".to_string(),
+        json!(if v.is_empty() { "223.5.5.5".to_string() } else { v }),
+    );
+    if !detour.is_empty() && detour != "direct" {
+        o.insert("detour".to_string(), json!(detour));
+    }
+    Value::Object(o)
+}
+
+/// 手动名单 → 路由规则（支持域名后缀 / IPv4 / CIDR；"#" 开头当注释）
+fn manual_rules(list: &Value, outbound: &str) -> Vec<Value> {
+    let mut doms: Vec<String> = Vec::new();
+    let mut ips: Vec<String> = Vec::new();
+    if let Some(arr) = list.as_array() {
+        for raw in arr {
+            let v = str_of(raw);
+            let v = v.trim().to_string();
+            if v.is_empty() || v.starts_with('#') {
+                continue;
+            }
+            if is_ip_or_cidr(&v) || v.contains(':') {
+                ips.push(v);
+            } else {
+                // "*.example.com" 与 "example.com" 在 sing-box 里都按后缀匹配
+                doms.push(v.strip_prefix("*.").unwrap_or(&v).to_string());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if !doms.is_empty() {
+        out.push(json!({"domain_suffix": doms, "outbound": outbound}));
+    }
+    if !ips.is_empty() {
+        out.push(json!({"ip_cidr": ips, "outbound": outbound}));
+    }
+    out
+}
+
+/// 出站（协议族 + TLS/REALITY + 传输层）
+fn build_outbound(node: &Value) -> Result<Value, String> {
+    let mut o = serde_json::Map::new();
+    o.insert("tag".to_string(), json!(node_tag(node)));
+    o.insert("server".to_string(), node["server"].clone());
+    o.insert("server_port".to_string(), node["server_port"].clone());
+
+    let t = node["type"].as_str().unwrap_or("").to_string();
+    match t.as_str() {
+        "vless" => {
+            o.insert("type".to_string(), json!("vless"));
+            o.insert("uuid".to_string(), node["uuid"].clone());
+            if truthy(&node["flow"]) {
+                o.insert("flow".to_string(), node["flow"].clone());
+            }
+        }
+        "vmess" => {
+            o.insert("type".to_string(), json!("vmess"));
+            o.insert("uuid".to_string(), node["uuid"].clone());
+            o.insert(
+                "security".to_string(),
+                json!(if truthy(&node["security"]) {
+                    str_of(&node["security"])
+                } else {
+                    "auto".to_string()
+                }),
+            );
+            o.insert(
+                "alter_id".to_string(),
+                json!(if truthy(&node["alter_id"]) {
+                    node["alter_id"].clone()
+                } else {
+                    json!(0)
+                }),
+            );
+        }
+        "ss" => {
+            o.insert("type".to_string(), json!("shadowsocks"));
+            o.insert(
+                "method".to_string(),
+                json!(if truthy(&node["method"]) {
+                    str_of(&node["method"])
+                } else {
+                    "2022-blake3-aes-128-gcm".to_string()
+                }),
+            );
+            o.insert("password".to_string(), node["password"].clone());
+        }
+        "trojan" => {
+            o.insert("type".to_string(), json!("trojan"));
+            o.insert("password".to_string(), node["password"].clone());
+        }
+        "hysteria2" => {
+            o.insert("type".to_string(), json!("hysteria2"));
+            o.insert("password".to_string(), node["password"].clone());
+            if truthy(&node["obfs"]) {
+                let mut obfs = serde_json::Map::new();
+                obfs.insert("type".to_string(), node["obfs"].clone());
+                if truthy(&node["obfs_password"]) {
+                    obfs.insert("password".to_string(), node["obfs_password"].clone());
+                }
+                o.insert("obfs".to_string(), Value::Object(obfs));
+            }
+        }
+        "tuic" => {
+            o.insert("type".to_string(), json!("tuic"));
+            o.insert("uuid".to_string(), node["uuid"].clone());
+            o.insert("password".to_string(), node["password"].clone());
+            o.insert("congestion_control".to_string(), json!("bbr"));
+            o.insert("udp_relay_mode".to_string(), json!("native"));
+        }
+        other => return Err(format!("未知协议: {}", if other.is_empty() { "(空)" } else { other })),
+    }
+
+    // TLS：只在需要时才带，否则 sing-box 对 ss/裸 tcp 会抱怨多余字段
+    let need_tls = matches!(t.as_str(), "vless" | "vmess" | "trojan" | "hysteria2" | "tuic");
+    let tls_trigger = truthy(&node["reality"])
+        || t == "hysteria2"
+        || t == "tuic"
+        || truthy(&node["sni"])
+        || truthy(&node["insecure"])
+        || truthy(&node["utls"]);
+    if need_tls && tls_trigger {
+        let mut tls = serde_json::Map::new();
+        tls.insert("enabled".to_string(), json!(true));
+        if truthy(&node["sni"]) {
+            tls.insert("server_name".to_string(), node["sni"].clone());
+        }
+        if truthy(&node["insecure"]) || truthy(&node["allow_insecure"]) {
+            tls.insert("insecure".to_string(), json!(true));
+        }
+        if truthy(&node["utls"]) && t != "hysteria2" && t != "tuic" {
+            let fp = if truthy(&node["fingerprint"]) {
+                str_of(&node["fingerprint"])
+            } else {
+                "chrome".to_string()
+            };
+            tls.insert("utls".to_string(), json!({"enabled": true, "fingerprint": fp}));
+        }
+        if truthy(&node["reality"]) {
+            let short_id = if truthy(&node["reality_short_id"]) {
+                str_of(&node["reality_short_id"])
+            } else {
+                String::new()
+            };
+            tls.insert(
+                "reality".to_string(),
+                json!({
+                    "enabled": true,
+                    "public_key": node["reality_public_key"].clone(),
+                    "short_id": short_id
+                }),
+            );
+        }
+        o.insert("tls".to_string(), Value::Object(tls));
+    }
+
+    // 传输层
+    let transport = node["transport"].as_str().unwrap_or("");
+    if transport == "ws" {
+        let path = if truthy(&node["ws_path"]) {
+            str_of(&node["ws_path"])
+        } else {
+            "/".to_string()
+        };
+        let mut tr = serde_json::Map::new();
+        tr.insert("type".to_string(), json!("ws"));
+        tr.insert("path".to_string(), json!(path));
+        if truthy(&node["ws_host"]) {
+            tr.insert("headers".to_string(), json!({"Host": node["ws_host"].clone()}));
+        }
+        o.insert("transport".to_string(), Value::Object(tr));
+    } else if transport == "grpc" {
+        let svc = if truthy(&node["grpc_service"]) {
+            str_of(&node["grpc_service"])
+        } else {
+            String::new()
+        };
+        o.insert(
+            "transport".to_string(),
+            json!({"type": "grpc", "service_name": svc}),
+        );
+    }
+
+    Ok(Value::Object(o))
+}
+
+/// node.tag || "proxy"
+fn node_tag(node: &Value) -> String {
+    if truthy(&node["tag"]) {
+        str_of(&node["tag"])
+    } else {
+        "proxy".to_string()
+    }
+}
+
+/// settings → 完整 sing-box 配置（等价 gen.js buildConfig）
+fn build_config(raw: &Value) -> Result<Value, String> {
+    let s = normalize_settings(raw);
+    let node = &s["node"];
+    let rt = &s["routing"];
+    let en = &s["engine"];
+
+    // mode=auto 用 resolved；注意这边兜底是 tproxy（与 gen.js 一致），
+    // 而 engine_of()/build_runtime_env() 兜底是 tun —— 别为了"统一"改掉
+    let engine: String = if en["mode"].as_str() == Some("auto") {
+        match en["resolved"].as_str() {
+            Some(r) if !r.is_empty() => r.to_string(),
+            _ => "tproxy".to_string(),
+        }
+    } else {
+        en["mode"].as_str().unwrap_or("tun").to_string()
+    };
+
+    let mut cfg = serde_json::Map::new();
+
+    /* ---------- 日志 ---------- */
+    let log_level = if truthy(&en["log_level"]) {
+        str_of(&en["log_level"])
+    } else {
+        "info".to_string()
+    };
+    cfg.insert(
+        "log".to_string(),
+        json!({
+            "level": log_level,
+            "output": format!("{}/logs/sing-box.log", DATA_DIR),
+            "timestamp": true
+        }),
+    );
+
+    /* ---------- DNS ----------
+     * 铁律（2026-12-14 真机验证）：fake IP 只能出站到代理类 outbound。所以
+     *   ① 国内域名必须先拿【真实 IP】（geosite-cn → dns-cn），否则 geosite-cn→direct
+     *      会被 sing-box 拒绝："a resolve action is required before routing to direct"
+     *   ② 其余域名走 fakeip（假地址 → 按域名出站 → 免疫 DNS 投毒）
+     *   ③ HTTPS(65) 记录带真实 ipv4hint/ipv6hint，会绕过 fakeip → 直接 reject
+     *   ④ 双栈都要给假地址：只给 A 的话双栈 App 会先试 IPv6 等到超时（"十几秒才开"）
+     *      TPROXY 例外：只接管 v4，给 v6 假地址就是黑洞 → AAAA 直接 reject
+     */
+    let mut servers = vec![dns_server("dns-cn", &rt["dns_cn"], "direct", None)];
+    if engine == "tun" {
+        servers.push(
+            json!({"type": "fakeip", "tag": "dns-fakeip", "inet4_range": "198.18.0.0/15", "inet6_range": "fc00::/18"}),
+        );
+    } else {
+        servers.push(json!({"type": "fakeip", "tag": "dns-fakeip", "inet4_range": "198.18.0.0/15"}));
+    }
+    let mut dns_rules = vec![
+        json!({"rule_set": ["geosite-cn"], "server": "dns-cn"}),
+        json!({"query_type": ["HTTPS"], "action": "reject"}),
+        json!({"query_type": ["A"], "server": "dns-fakeip"}),
+    ];
+    if engine == "tun" {
+        dns_rules.push(json!({"query_type": ["AAAA"], "server": "dns-fakeip"}));
+    } else {
+        dns_rules.push(json!({"query_type": ["AAAA"], "action": "reject"}));
+    }
+    cfg.insert(
+        "dns".to_string(),
+        json!({"servers": servers, "rules": dns_rules, "final": "dns-cn"}),
+    );
+
+    /* ---------- 出站 ---------- */
+    let mut outbounds = vec![build_outbound(node)?, json!({"type": "direct", "tag": "direct"})];
+    if !truthy(&rt["ipv6"]) {
+        outbounds.push(json!({"type": "block", "tag": "block"}));
+    }
+
+    /* ---------- 路由（顺序即优先级，别乱改） ---------- */
+    let nonempty = |v: &Value| v.as_array().map(|a| !a.is_empty()).unwrap_or(false);
+    let mut rules = vec![
+        json!({"action": "sniff"}),
+        json!({"protocol": "dns", "action": "hijack-dns"}),
+    ];
+    // 保命域名：代理挂了也得能进管理界面
+    if nonempty(&rt["bypass_domains"]) {
+        rules.push(json!({"domain_suffix": rt["bypass_domains"].clone(), "outbound": "direct"}));
+    }
+    // 广告过滤：命中直接 reject（放在抢 DNS 之后、分流之前）
+    if truthy(&rt["block_ads"]) {
+        rules.push(json!({"rule_set": ["geosite-ads"], "action": "reject"}));
+        if nonempty(&rt["ad_domains"]) {
+            rules.push(json!({"domain": rt["ad_domains"].clone(), "action": "reject"}));
+        }
+    }
+    rules.push(json!({"ip_is_private": true, "outbound": "direct"}));
+    // 强制走代理的 App：TPROXY 靠 tproxy-force 口的 inbound 规则（恒常存在，
+    // 改名单只需重刷 iptables，不用重写配置/重启核心）
+    if engine == "tproxy" {
+        rules.push(json!({"inbound": ["tproxy-force"], "outbound": "proxy"}));
+    }
+    // TUN 没有 iptables 打标，只能靠 sing-box 自己按 UID 匹配
+    if engine == "tun" && (nonempty(&rt["app_proxy"]) || nonempty(&rt["app_direct"])) {
+        if nonempty(&rt["app_direct"]) {
+            rules.push(json!({"user_id": rt["app_direct"].clone(), "outbound": "direct"}));
+        }
+        if nonempty(&rt["app_proxy"]) {
+            rules.push(json!({"user_id": rt["app_proxy"].clone(), "outbound": "proxy"}));
+        }
+    }
+    if let Some(ips) = rt["exclude_ips"].as_array() {
+        for ip in ips {
+            if !truthy(ip) {
+                continue;
+            }
+            rules.push(json!({"ip_cidr": [ip.clone()], "outbound": "direct"}));
+        }
+    }
+    // 兼容旧字段：exclude_uids 单独出一条（normalize 里已并入 app_direct，两边都留）
+    if nonempty(&rt["exclude_uids"]) {
+        let uids: Vec<Value> = rt["exclude_uids"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|v| js_number(v).map(num_value).unwrap_or(Value::Null))
+                    .collect()
+            })
+            .unwrap_or_default();
+        rules.push(json!({"user_id": uids, "outbound": "direct"}));
+    }
+    rules.push(json!({"clash_mode": "Direct", "outbound": "direct"}));
+    rules.push(json!({"clash_mode": "GlobalProxy", "outbound": "proxy"}));
+    // 手动名单优先级高于自动分流
+    for r in manual_rules(&rt["force_direct"], "direct") {
+        rules.push(r);
+    }
+    for r in manual_rules(&rt["force_proxy"], "proxy") {
+        rules.push(r);
+    }
+    // 代理服务器自己的地址必须直连（否则"连向自己还要再过一层代理"）
+    if looks_like_ipv4(node["server"].as_str().unwrap_or("")) {
+        rules.push(json!({"ip_cidr": [node["server"].clone()], "outbound": "direct"}));
+    }
+    rules.push(json!({"rule_set": ["geosite-cn"], "outbound": "direct"}));
+    rules.push(json!({"rule_set": ["geoip-cn"], "outbound": "direct"}));
+    // 绝不能加 { ip_version: 6, outbound: "block" }：v6 静默丢包会让双栈 App 等超时
+
+    let mut rule_sets = vec![
+        json!({"type": "local", "tag": "geosite-cn", "format": "binary",
+               "path": format!("{}/rules/geosite-cn.srs", DATA_DIR)}),
+        json!({"type": "local", "tag": "geoip-cn", "format": "binary",
+               "path": format!("{}/rules/geoip-cn.srs", DATA_DIR)}),
+    ];
+    if truthy(&rt["block_ads"]) {
+        rule_sets.push(json!({"type": "local", "tag": "geosite-ads", "format": "binary",
+                              "path": format!("{}/rules/geosite-category-ads-all.srs", DATA_DIR)}));
+    }
+    let find_process = engine == "tun" && (nonempty(&rt["app_proxy"]) || nonempty(&rt["app_direct"]));
+    cfg.insert(
+        "route".to_string(),
+        json!({
+            "default_domain_resolver": "dns-cn",
+            "find_process": find_process,
+            "rule_set": rule_sets,
+            "rules": rules,
+            "final": "proxy",
+            "auto_detect_interface": true
+        }),
+    );
+
+    /* ---------- 入站 ---------- */
+    let mut inbounds = Vec::new();
+    if engine == "tun" {
+        // 双栈地址必须给全：手机有公网 IPv6 时 tun 也要接管 v6，否则 v6 黑洞
+        // mtu 1400：移动网络(CGNAT)下 1500/9000 容易被丢大包
+        let stack = if truthy(&en["stack"]) {
+            str_of(&en["stack"])
+        } else {
+            "gvisor".to_string()
+        };
+        inbounds.push(json!({
+            "type": "tun",
+            "tag": "tun-in",
+            "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
+            "mtu": 1400,
+            "auto_route": true,
+            "strict_route": false,
+            "stack": stack
+        }));
+    } else {
+        inbounds.push(json!({
+            "type": "tproxy",
+            "tag": "tproxy-in",
+            "listen": "::",
+            "listen_port": en["tproxy_port"].clone(),
+            "network": ["tcp", "udp"]
+        }));
+        // 强制走代理的 App 走这个口（iptables 按 UID 打第 25 位 mark 分流到这里）
+        // 恒常保留：名单为空时没人访问这个端口，不产生任何影响
+        inbounds.push(json!({
+            "type": "tproxy",
+            "tag": "tproxy-force",
+            "listen": "::",
+            "listen_port": en["force_port"].clone(),
+            "network": ["tcp", "udp"]
+        }));
+    }
+    cfg.insert("inbounds".to_string(), Value::Array(inbounds));
+
+    /* ---------- 实验性 ---------- */
+    let clash_mode = match rt["mode"].as_str() {
+        Some("global") => "GlobalProxy",
+        Some("direct") => "Direct",
+        _ => "Rule",
+    };
+    cfg.insert(
+        "experimental".to_string(),
+        json!({
+            "clash_api": {
+                "external_controller": format!("127.0.0.1:{}", js_int(&en["api_port"], 17892)),
+                "default_mode": clash_mode
+            },
+            "cache_file": {"enabled": true, "path": format!("{}/cache.db", DATA_DIR)}
+        }),
+    );
+
+    // 出站最后挂上去（与 gen.js 的赋值顺序一致，纯粹为了对齐）
+    cfg.insert("outbounds".to_string(), Value::Array(outbounds));
+
+    Ok(Value::Object(cfg))
+}
+// <<< GEN-LOGIC-END
+
 // ---------------------------------------------------------------- 子命令
 fn cmd_status() -> i32 {
     let p = paths();
@@ -701,7 +1475,7 @@ fn cmd_fix_dns() -> i32 {
         return 1;
     }
     // 校验：不通过就回滚
-    if cmd_check_config() != 0 {
+    if cmd_check_config(None) != 0 {
         let _ = fs::copy(&bak, &p.conf);
         println!("ERR: 新配置没通过 sing-box check，已回滚");
         return 1;
@@ -710,12 +1484,141 @@ fn cmd_fix_dns() -> i32 {
     0
 }
 
-fn cmd_check_config() -> i32 {
+/// sing-box 二进制的位置：默认模块里的那份；允许用 SBCTL_SINGBOX 覆盖。
+/// 为什么不写死：等价性脚本/CI 里没有模块目录，得指到本地下载的那份，
+/// 否则 genconfig 的自动校验只能被跳过（那就等于没校验）。
+fn sb_binary(p: &Paths) -> PathBuf {
+    env::var("SBCTL_SINGBOX")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| p.sb.clone())
+}
+
+/// genconfig：settings.json → config.json（不经过 WebView 的确定性生成路径）
+///   为什么要有：真机上多次出现「WebUI 点了保存但配置没变」（WebView 缓存旧 gen.js
+///   或 KSU 回调丢失）。这条命令把生成和执行放进同一个进程，生成完立刻用
+///   sing-box check 兜一道，失败就报错并**不落盘**。
+///   语义与 module/webroot/gen.js 的 buildConfig() 完全对齐（tools/gen-parity.mjs 守护）。
+fn cmd_genconfig(settings: &str, out: Option<&str>, no_check: bool) -> i32 {
     let p = paths();
-    let st = Command::new(&p.sb)
+    let txt = match fs::read_to_string(settings) {
+        Ok(t) => t,
+        Err(e) => {
+            println!("ERR: 读不到 {}: {}", settings, e);
+            return 1;
+        }
+    };
+    let raw: Value = match serde_json::from_str(&txt) {
+        Ok(v) => v,
+        Err(e) => {
+            println!("ERR: {} 不是合法 JSON: {}", settings, e);
+            return 1;
+        }
+    };
+    let cfg = match build_config(&raw) {
+        Ok(c) => c,
+        Err(e) => {
+            println!("ERR: 生成配置失败: {}", e);
+            return 1;
+        }
+    };
+    let dest = match out {
+        Some(o) => PathBuf::from(o),
+        None => p.conf.clone(),
+    };
+    let text = serde_json::to_string_pretty(&cfg).unwrap_or_default() + "\n";
+
+    // 先写 .tmp 再校验再改名：校验失败时原文件（可能是正在用的 config.json）不受影响，
+    // 也不会留下一份核心起不来的配置
+    let tmp = PathBuf::from(format!("{}.tmp", dest.display()));
+    if let Err(e) = fs::write(&tmp, &text) {
+        println!("ERR: 写 {} 失败: {}", tmp.display(), e);
+        return 1;
+    }
+
+    if no_check {
+        if fs::rename(&tmp, &dest).is_err() {
+            println!("ERR: 改名到 {} 失败", dest.display());
+            return 1;
+        }
+        println!("OK: 已生成 {}（--no-check：跳过 sing-box 校验）", dest.display());
+        return 0;
+    }
+
+    let sb = sb_binary(&p);
+    if !sb.exists() {
+        if fs::rename(&tmp, &dest).is_err() {
+            println!("ERR: 改名到 {} 失败", dest.display());
+            return 1;
+        }
+        // 没有 sing-box 二进制只可能是开发/CI 环境：配置照写，但明确说出"没校验"
+        println!(
+            "WARN: 找不到 sing-box（{}），已生成 {} 但未校验；可用 SBCTL_SINGBOX 指定二进制",
+            sb.display(),
+            dest.display()
+        );
+        return 0;
+    }
+    match Command::new(&sb).arg("check").arg("-c").arg(&tmp).output() {
+        Ok(o) if o.status.success() => {
+            if fs::rename(&tmp, &dest).is_err() {
+                println!("ERR: 改名到 {} 失败", dest.display());
+                return 1;
+            }
+            println!("OK: 已生成 {}（sing-box check 通过）", dest.display());
+            0
+        }
+        Ok(o) => {
+            let _ = fs::remove_file(&tmp);
+            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            println!("ERR: 生成的配置没通过 sing-box check，已丢弃（{} 保持不变）", dest.display());
+            for line in err.lines().take(8) {
+                println!("  {}", line);
+            }
+            1
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            println!("ERR: 无法运行 sing-box（{}）: {}", sb.display(), e);
+            1
+        }
+    }
+}
+
+/// 解析 genconfig 的参数（单独抽出来是为了能在没有 cargo 的环境里跑单测）
+fn parse_genconfig_args(rest: &[String]) -> Result<(String, Option<String>, bool), String> {
+    let mut pos: Vec<&str> = Vec::new();
+    let mut no_check = false;
+    for a in rest {
+        if a == "--no-check" {
+            no_check = true;
+        } else if a.starts_with("--") {
+            return Err(format!("未知参数: {}（可用 --no-check）", a));
+        } else {
+            pos.push(a);
+        }
+    }
+    if pos.is_empty() {
+        return Err("用法: sbctl genconfig <settings.json> [out.json] [--no-check]".to_string());
+    }
+    Ok((
+        pos[0].to_string(),
+        pos.get(1).map(|s| s.to_string()),
+        no_check,
+    ))
+}
+
+fn cmd_check_config(target: Option<&str>) -> i32 {
+    let p = paths();
+    let conf = match target {
+        Some(t) => PathBuf::from(t),
+        None => p.conf.clone(),
+    };
+    let st = Command::new(sb_binary(&p))
         .arg("check")
         .arg("-c")
-        .arg(&p.conf)
+        .arg(&conf)
         .status();
     match st {
         Ok(s) if s.success() => 0,
@@ -972,7 +1875,7 @@ fn main() {
         }
         "apply-rules" => cmd_apply_rules(),
         "fix-dns" => cmd_fix_dns(),
-        "check" => cmd_check_config(),
+        "check" => cmd_check_config(rest.first().map(|s| s.as_str())),
         "setapps" => {
             if rest.is_empty() {
                 eprintln!("用法: sbctl setapps proxy|direct <uid|包名...> [--clear]");
@@ -983,6 +1886,16 @@ fn main() {
         }
         "doctor" => cmd_doctor(),
         "daemon" => cmd_daemon(),
+        "genconfig" => {
+            // 用法: sbctl genconfig <settings.json> [out.json] [--no-check]
+            match parse_genconfig_args(&rest) {
+                Ok((s, o, no_check)) => cmd_genconfig(&s, o.as_deref(), no_check),
+                Err(e) => {
+                    eprintln!("{}", e);
+                    1
+                }
+            }
+        }
         "genenv" => {
             let p = paths();
             match load_settings(&p) {
@@ -1008,8 +1921,9 @@ fn main() {
                  \n\
                  状态:   status | doctor | genenv\n\
                  控制:   start | stop | restart | apply <settings> <config> | apply-rules\n\
+                 生成:   genconfig <settings.json> [out.json] [--no-check]（不依赖 WebUI）\n\
                  名单:   setapps proxy|direct <uid|包名...> [--clear]
-                 修复:   fix-dns（国内域名走真实 IP）| check（校验配置）\n\
+                 修复:   fix-dns（国内域名走真实 IP）| check [config.json]（校验配置）\n\
                  守护:   daemon",
                 env!("CARGO_PKG_VERSION")
             );
