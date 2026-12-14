@@ -949,6 +949,8 @@ fn build_config(raw: &Value) -> Result<Value, String> {
         servers.push(json!({"type": "fakeip", "tag": "dns-fakeip", "inet4_range": "198.18.0.0/15"}));
     }
     let mut dns_rules = vec![
+        // 国内域名不返回 AAAA（geoip-cn 无 v6 段，国内 v6 会被误送去代理）
+        json!({"rule_set": ["geosite-cn"], "query_type": ["AAAA"], "action": "reject"}),
         json!({"rule_set": ["geosite-cn"], "server": "dns-cn"}),
         json!({"query_type": ["HTTPS"], "action": "reject"}),
         json!({"query_type": ["A"], "server": "dns-fakeip"}),
@@ -1475,6 +1477,7 @@ fn cmd_fix_dns() -> i32 {
 
     // ② DNS 规则分层：国内真实 IP → 拒 HTTPS 提示 → 其余给 fakeip
     let mut rules = vec![
+        json!({"rule_set":["geosite-cn"],"query_type":["AAAA"],"action":"reject"}),
         json!({"rule_set":["geosite-cn"],"server":"dns-cn"}),
         json!({"query_type":["HTTPS"],"action":"reject"}),
         json!({"query_type":["A"],"server":"dns-fakeip"}),

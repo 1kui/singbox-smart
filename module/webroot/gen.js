@@ -254,6 +254,10 @@
     // ② 其余域名 → fakeip（假地址，按域名走代理，免疫 DNS 投毒）
     // ③ HTTPS(65) 记录带真实 ipv4hint/ipv6hint，会绕过 fakeip → 直接拒绝
     var dnsRules = [
+      // 国内域名不返回 AAAA：geoip-cn 只有 IPv4 段，国内 IPv6 地址匹配不上会被送去代理
+      // （真机日志：[240e:xxx]:80 using outbound/trojan → 节点连 v6 多半失败/超慢）
+      // 掐断 AAAA 后 App 直接用 IPv4，国内站更快，也不牺牲系统级 IPv6
+      { rule_set: ["geosite-cn"], query_type: ["AAAA"], action: "reject" },
       { rule_set: ["geosite-cn"], server: "dns-cn" },
       { query_type: ["HTTPS"], action: "reject" },
       { query_type: ["A"], server: "dns-fakeip" }
