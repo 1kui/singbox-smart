@@ -633,6 +633,103 @@ fn cmd_apply(settings: &str, config: &str) -> i32 {
     rc
 }
 
+/// 把 DNS 规则修正为「国内域名走真实 IP」的版本（用 serde 精确改，不碰文本匹配）
+///   —— WebUI 生成可能被 WebView 缓存挡住，这条命令给一条不依赖 UI 的确定性路径
+fn cmd_fix_dns() -> i32 {
+    let p = paths();
+    let txt = match fs::read_to_string(&p.conf) {
+        Ok(t) => t,
+        Err(_) => {
+            println!("ERR: 读不到 config.json");
+            return 1;
+        }
+    };
+    let mut v: Value = match serde_json::from_str(&txt) {
+        Ok(v) => v,
+        Err(e) => {
+            println!("ERR: config.json 不是合法 JSON: {}", e);
+            return 1;
+        }
+    };
+    let eng = engine_of(&p);
+
+    // ① 确保 dns-cn 服务器存在
+    if !v["dns"]["servers"].is_array() {
+        v["dns"]["servers"] = json!([]);
+    }
+    let servers = v["dns"]["servers"].as_array_mut().unwrap();
+    let has_cn = servers.iter().any(|s| s["tag"] == json!("dns-cn"));
+    if !has_cn {
+        servers.push(json!({"type":"udp","tag":"dns-cn","server":"223.5.5.5"}));
+    }
+    let has_fakeip = servers.iter().any(|s| s["type"] == json!("fakeip"));
+    if !has_fakeip {
+        println!("ERR: 配置里没有 fakeip 服务器，请先在 WebUI 保存一次");
+        return 1;
+    }
+
+    // ② DNS 规则分层：国内真实 IP → 拒 HTTPS 提示 → 其余给 fakeip
+    let mut rules = vec![
+        json!({"rule_set":["geosite-cn"],"server":"dns-cn"}),
+        json!({"query_type":["HTTPS"],"action":"reject"}),
+        json!({"query_type":["A"],"server":"dns-fakeip"}),
+    ];
+    if eng == "tun" {
+        rules.push(json!({"query_type":["AAAA"],"server":"dns-fakeip"}));
+    } else {
+        // TPROXY 只接管 IPv4：绝不能给 v6 假地址
+        rules.push(json!({"query_type":["AAAA"],"action":"reject"}));
+    }
+    v["dns"]["rules"] = Value::Array(rules);
+    v["dns"]["final"] = json!("dns-cn");
+
+    // ③ route 里必须有 geosite-cn 规则集，否则上面的规则引用会报错
+    let has_rs = v["route"]["rule_set"]
+        .as_array()
+        .map(|a| a.iter().any(|r| r["tag"] == json!("geosite-cn")))
+        .unwrap_or(false);
+    if !has_rs {
+        println!("ERR: route.rule_set 里没有 geosite-cn，请先在 WebUI 保存一次");
+        return 1;
+    }
+
+    let out = serde_json::to_string_pretty(&v).unwrap_or_default() + "\n";
+    let bak = p.conf.with_extension("json.bak");
+    let _ = fs::copy(&p.conf, &bak);
+    if fs::write(&p.conf, out).is_err() {
+        println!("ERR: 写 config.json 失败");
+        return 1;
+    }
+    // 校验：不通过就回滚
+    if cmd_check_config() != 0 {
+        let _ = fs::copy(&bak, &p.conf);
+        println!("ERR: 新配置没通过 sing-box check，已回滚");
+        return 1;
+    }
+    println!("OK: DNS 规则已修正（国内域名 → 真实 IP，其余 → fakeip）");
+    0
+}
+
+fn cmd_check_config() -> i32 {
+    let p = paths();
+    let st = Command::new(&p.sb)
+        .arg("check")
+        .arg("-c")
+        .arg(&p.conf)
+        .status();
+    match st {
+        Ok(s) if s.success() => 0,
+        Ok(_) => {
+            println!("ERR: sing-box check 未通过");
+            1
+        }
+        Err(e) => {
+            println!("ERR: 无法运行 sing-box: {}", e);
+            1
+        }
+    }
+}
+
 fn cmd_apply_rules() -> i32 {
     let p = paths();
     if find_pid(&p).is_none() {
@@ -874,6 +971,8 @@ fn main() {
             }
         }
         "apply-rules" => cmd_apply_rules(),
+        "fix-dns" => cmd_fix_dns(),
+        "check" => cmd_check_config(),
         "setapps" => {
             if rest.is_empty() {
                 eprintln!("用法: sbctl setapps proxy|direct <uid|包名...> [--clear]");
@@ -909,7 +1008,8 @@ fn main() {
                  \n\
                  状态:   status | doctor | genenv\n\
                  控制:   start | stop | restart | apply <settings> <config> | apply-rules\n\
-                 名单:   setapps proxy|direct <uid|包名...> [--clear]\n\
+                 名单:   setapps proxy|direct <uid|包名...> [--clear]
+                 修复:   fix-dns（国内域名走真实 IP）| check（校验配置）\n\
                  守护:   daemon",
                 env!("CARGO_PKG_VERSION")
             );
