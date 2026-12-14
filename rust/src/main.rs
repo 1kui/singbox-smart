@@ -1113,7 +1113,7 @@ fn build_config(raw: &Value) -> Result<Value, String> {
                 "external_controller": format!("127.0.0.1:{}", js_int(&en["api_port"], 17892)),
                 "default_mode": clash_mode
             },
-            "cache_file": {"enabled": true, "path": format!("{}/cache.db", DATA_DIR)}
+            "cache_file": {"enabled": true, "path": format!("{}/cache.db", DATA_DIR), "store_fakeip": true}
         }),
     );
 
@@ -1487,6 +1487,15 @@ fn cmd_fix_dns() -> i32 {
     }
     v["dns"]["rules"] = Value::Array(rules);
     v["dns"]["final"] = json!("dns-cn");
+
+    // 假 IP 映射必须落盘，否则核心重启后旧假 IP 全变孤儿（missing fakeip record 刷屏）
+    if !v["experimental"].is_object() {
+        v["experimental"] = json!({});
+    }
+    if !v["experimental"]["cache_file"].is_object() {
+        v["experimental"]["cache_file"] = json!({"enabled": true, "path": format!("{}/cache.db", DATA_DIR)});
+    }
+    v["experimental"]["cache_file"]["store_fakeip"] = json!(true);
 
     // ③ route 里必须有 geosite-cn 规则集，否则上面的规则引用会报错
     let has_rs = v["route"]["rule_set"]

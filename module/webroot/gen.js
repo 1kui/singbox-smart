@@ -374,7 +374,13 @@
         external_controller: "127.0.0.1:" + en.api_port,
         default_mode: clashMode
       },
-      cache_file: { enabled: true, path: DATA_DIR + "/cache.db" }
+      cache_file: {
+        enabled: true,
+        path: DATA_DIR + "/cache.db",
+        // 关键：默认 false 时假 IP 映射不落盘，核心一重启，之前发给 App 的假 IP
+        // 全部变成“孤儿”→ 满屏 "router: missing fakeip record"
+        store_fakeip: true
+      }
     };
 
     cfg.outbounds = outbounds;
