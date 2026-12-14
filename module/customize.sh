@@ -25,12 +25,38 @@ KMI=$(uname -r | cut -d. -f1-2)
 ui_print "- 架构=$ARCH  内核=$KMI  $(getprop ro.product.device)"
 
 # --- 2. 定位/补齐 sing-box 二进制 ------------------------------
-BIN_SRC="$MODPATH/bin/sing-box-$ARCH"
-[ -f "$BIN_SRC" ] || BIN_SRC="$MODPATH/bin/sing-box"
-if [ -f "$BIN_SRC" ]; then
-  cp -f "$BIN_SRC" "$MODPATH/bin/sing-box" 2>/dev/null
-fi
+# 找到可用的 sing-box（KSU/Nova 解压大文件偶有失败，所以要能自愈）：
+#   ① 包内标准名可执行 → 直接用
+#   ② 否则尝试包内变体名（sing-box-arm64）
+#   ③ 再不行就复用【已安装模块】里那份（升级场景最常见，也最省事）
+#   ④ 全都不行才走在线下载兜底
 chmod 0755 "$MODPATH/bin/sing-box" 2>/dev/null
+if ! "$MODPATH/bin/sing-box" version >/dev/null 2>&1; then
+  for cand in "$MODPATH/bin/sing-box-$ARCH" "$MODPATH"/bin/sing-box-*; do
+    [ -s "$cand" ] || continue
+    chmod 0755 "$cand" 2>/dev/null
+    if "$cand" version >/dev/null 2>&1; then
+      cp -f "$cand" "$MODPATH/bin/sing-box" && chmod 0755 "$MODPATH/bin/sing-box"
+      ui_print "- 使用包内变体二进制: $cand"
+      break
+    fi
+  done
+fi
+if ! "$MODPATH/bin/sing-box" version >/dev/null 2>&1; then
+  for old in "/data/adb/modules/singbox-smart/bin/sing-box-$ARCH" "/data/adb/modules/singbox-smart/bin/sing-box"; do
+    [ -s "$old" ] || continue
+    if "$old" version >/dev/null 2>&1; then
+      cp -f "$old" "$MODPATH/bin/sing-box" && chmod 0755 "$MODPATH/bin/sing-box"
+      ui_print "- 包内二进制缺失，已复用已安装模块的 sing-box"
+      break
+    fi
+  done
+fi
+if [ -s "$MODPATH/bin/sing-box" ]; then
+  ui_print "- 二进制: $(ls -l "$MODPATH/bin/sing-box" 2>/dev/null | awk '{print $5}') 字节 / 可用: $("$MODPATH/bin/sing-box" version 2>/dev/null | head -1)"
+else
+  ui_print "- 警告: 解压后 bin/sing-box 不存在（/data 剩余 $(df -h /data 2>/dev/null | awk 'NR==2{print $4}')）"
+fi
 
 if ! "$MODPATH/bin/sing-box" version >/dev/null 2>&1; then
   ui_print "- 包内二进制不可用，尝试在线下载…"
@@ -39,8 +65,8 @@ if ! "$MODPATH/bin/sing-box" version >/dev/null 2>&1; then
   _sbv="${SB_VER:-v1.14.9}"          # 必须带默认值，否则 ${SB_VER#v} 会拼出 sing-box--android-arm64
   _sbvnum="${_sbv#v}"
   for url in \
-    "https://github.com/${REPO_SLUG:-1kui/singbox-smart}/releases/latest/download/sing-box-$ARCH" \
-    "https://github.com/SagerNet/sing-box/releases/download/$_sbv/sing-box-$_sbvnum-android-$ARCH.tar.gz" ; do
+    "https://github.com/SagerNet/sing-box/releases/download/$_sbv/sing-box-$_sbvnum-android-$ARCH.tar.gz" \
+    "https://ghproxy.net/https://github.com/SagerNet/sing-box/releases/download/$_sbv/sing-box-$_sbvnum-android-$ARCH.tar.gz" ; do
     ui_print "  下载: $url"
     if dl_file "$url" "$MODPATH/bin/dl.bin"; then
       case "$url" in
@@ -52,7 +78,10 @@ if ! "$MODPATH/bin/sing-box" version >/dev/null 2>&1; then
       if "$MODPATH/bin/sing-box" version >/dev/null 2>&1; then dl_ok=1; break; fi
     fi
   done
-  [ "$dl_ok" = 1 ] || abort "sing-box 二进制缺失或不可执行：请把对应架构的 sing-box 放进 zip 的 bin/ 目录（或检查网络）"
+  if [ "$dl_ok" != "1" ]; then
+    _why=$("$MODPATH/bin/sing-box" version 2>&1 | head -2 | tr '\n' ' ')
+    abort "sing-box 不可用：${_why:-文件不存在/无法执行}。请重装模块（包内自带 arm64 二进制），或把 sing-box 放进 zip 的 bin/"
+  fi
 fi
 ui_print "- sing-box: $("$MODPATH/bin/sing-box" version 2>/dev/null | head -2 | tr '\n' ' ')"
 
